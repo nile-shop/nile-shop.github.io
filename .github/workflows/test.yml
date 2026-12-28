@@ -8,41 +8,14 @@ jobs:
         with:
           node-version: 22
       - run: npm init -y && npm i playwright && npx playwright install --with-deps chromium
-      - name: Diagnose site
+      - name: Full order test
         run: |
           cat > test.js <<'EOF'
           const { chromium } = require('playwright');
-          async function dump(page, label) {
-            const data = await page.evaluate(() => {
-              const vis = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
-              const info = e => ({
-                tag: e.tagName.toLowerCase(),
-                id: e.id || '',
-                cls: (typeof e.className === 'string' ? e.className : '').slice(0,80),
-                text: (e.innerText || e.value || e.placeholder || '').trim().replace(/\s+/g,' ').slice(0,90),
-                onclick: (e.getAttribute && e.getAttribute('onclick')) || '',
-                type: e.type || '',
-                name: e.name || '',
-                placeholder: e.placeholder || ''
-              });
-              return {
-                title: document.title,
-                buttons: [...document.querySelectorAll('button')].filter(vis).map(info),
-                inputs: [...document.querySelectorAll('input,textarea,select')].filter(vis).map(info),
-                links: [...document.querySelectorAll('a[href]')].filter(vis).map(e => ({...info(e), href: e.href})),
-                ids: [...document.querySelectorAll('[id]')].map(e => e.id),
-                functions: Object.getOwnPropertyNames(window).filter(k => /cart|panier|product|produit|size|taille|order|commande|welcome|lang|search|filter|categor/i.test(k) && typeof window[k] === 'function'),
-                bodyStart: document.body.innerText.slice(0,3000)
-              };
-            });
-            console.log('\n===== ' + label + ' =====');
-            console.log(JSON.stringify(data, null, 2));
-          }
           (async () => {
             const browser = await chromium.launch();
             const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
             page.on('pageerror', e => console.log('PAGEERROR: ' + e.message));
-            page.on('console', m => { if (m.type() === 'error') console.log('CONSOLE: ' + m.text()); });
             await page.goto('https://nile-shop.github.io/', { waitUntil: 'networkidle', timeout: 60000 });
             await page.waitForTimeout(1000);
             await page.evaluate(() => {
@@ -50,19 +23,60 @@ jobs:
               const m = document.getElementById('welcomeModal');
               if (m) m.remove();
             });
-            await page.waitForTimeout(500);
-            await dump(page, 'HOME');
-            await page.screenshot({ path: '01-home.png', fullPage: true });
-            const sizesBtn = page.getByText(/voir tailles|tailles|المقاسات/i).first();
-            if (await sizesBtn.count()) {
-              await sizesBtn.scrollIntoViewIfNeeded().catch(()=>{});
-              await sizesBtn.click({ timeout: 5000 }).catch(e => console.log('CLICK SIZES FAILED: ' + e.message.split('\n')[0]));
-              await page.waitForTimeout(1000);
-              await dump(page, 'AFTER CLICK SIZES');
-              await page.screenshot({ path: '02-sizes.png', fullPage: true });
-            } else {
-              console.log('NO SIZES BUTTON FOUND');
+            const ids = await page.evaluate(() =>
+              [...document.querySelectorAll('button[onclick*="openDetailById"]')]
+                .map(b => (b.getAttribute('onclick').match(/'([^']+)'/) || [])[1])
+                .filter(Boolean)
+            );
+            console.log('PRODUCTS WITH SIZES BUTTON: ' + ids.length);
+            let chosen = null;
+            for (const id of ids) {
+              await page.evaluate(i => openDetailById(i), id);
+              await page.waitForTimeout(600);
+              const sizes = await page.evaluate(() =>
+                [...document.querySelectorAll('#d-sizes button')]
+                  .filter(b => !b.disabled && !b.classList.contains('disabled'))
+                  .map(b => b.innerText.trim())
+                  .filter(Boolean)
+              );
+              const title = await page.evaluate(() => (document.getElementById('d-title') || {}).innerText || '');
+              console.log('PRODUCT ' + id + ' | ' + title + ' | SIZES: ' + JSON.stringify(sizes));
+              if (sizes.length) { chosen = { id, title, size: sizes[0] }; break; }
+              await page.evaluate(() => { if (typeof closeDetail === 'function') closeDetail(); });
+              await page.waitForTimeout(300);
             }
+            if (!chosen) { console.log('RESULT: NO AVAILABLE SIZE FOUND'); await browser.close(); return; }
+            console.log('CHOSEN: ' + JSON.stringify(chosen));
+            await page.locator('#d-sizes button', { hasText: chosen.size }).first().click();
+            await page.waitForTimeout(500);
+            console.log('SELECTED TEXT: ' + await page.evaluate(() => (document.getElementById('d-selected') || {}).innerText || ''));
+            await page.screenshot({ path: '01-detail.png' });
+            await page.click('#detailAdd');
+            await page.waitForTimeout(800);
+            await page.evaluate(() => showCart());
+            await page.waitForTimeout(800);
+            console.log('CART TOTAL: ' + await page.evaluate(() => (document.getElementById('cartTotal') || {}).innerText || ''));
+            await page.fill('#cName', 'TEST NE PAS ENVOYER');
+            await page.fill('#cPhone', '0600000000');
+            await page.fill('#cCity', 'Casablanca');
+            await page.fill('#cAddress', 'Adresse test');
+            await page.waitForTimeout(500);
+            await page.screenshot({ path: '02-cart.png', fullPage: true });
+            console.log('FALLBACK HREF: ' + await page.evaluate(() => (document.getElementById('waFallback') || {}).href || ''));
+            const popupPromise = page.context().waitForEvent('page', { timeout: 8000 }).catch(() => null);
+            await page.click('#orderSubmitBtn');
+            const popup = await popupPromise;
+            await page.waitForTimeout(1000);
+            if (popup) {
+              console.log('RESULT: WHATSAPP OPENED');
+              console.log('WHATSAPP URL: ' + popup.url());
+              console.log('DECODED: ' + decodeURIComponent(popup.url()));
+            } else {
+              console.log('RESULT: NO WHATSAPP POPUP');
+              console.log('PAGE URL: ' + page.url());
+              console.log('TOAST: ' + await page.evaluate(() => (document.getElementById('toast') || {}).innerText || ''));
+            }
+            await page.screenshot({ path: '03-after-order.png', fullPage: true });
             await browser.close();
           })();
           EOF
