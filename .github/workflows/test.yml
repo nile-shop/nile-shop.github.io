@@ -8,7 +8,7 @@ jobs:
         with:
           node-version: 22
       - run: npm init -y && npm i playwright && npx playwright install --with-deps chromium
-      - name: Full order test
+      - name: Order E3521 test
         run: |
           cat > test.js <<'EOF'
           const { chromium } = require('playwright');
@@ -23,34 +23,33 @@ jobs:
               const m = document.getElementById('welcomeModal');
               if (m) m.remove();
             });
-            const ids = await page.evaluate(() =>
-              [...document.querySelectorAll('button[onclick*="openDetailById"]')]
-                .map(b => (b.getAttribute('onclick').match(/'([^']+)'/) || [])[1])
-                .filter(Boolean)
-            );
-            console.log('PRODUCTS WITH SIZES BUTTON: ' + ids.length);
-            let chosen = null;
-            for (const id of ids) {
-              await page.evaluate(i => openDetailById(i), id);
-              await page.waitForTimeout(600);
-              const sizes = await page.evaluate(() =>
-                [...document.querySelectorAll('#d-sizes button')]
-                  .filter(b => !b.disabled && !b.classList.contains('disabled'))
-                  .map(b => b.innerText.trim())
-                  .filter(Boolean)
-              );
-              const title = await page.evaluate(() => (document.getElementById('d-title') || {}).innerText || '');
-              console.log('PRODUCT ' + id + ' | ' + title + ' | SIZES: ' + JSON.stringify(sizes));
-              if (sizes.length) { chosen = { id, title, size: sizes[0] }; break; }
-              await page.evaluate(() => { if (typeof closeDetail === 'function') closeDetail(); });
-              await page.waitForTimeout(300);
-            }
-            if (!chosen) { console.log('RESULT: NO AVAILABLE SIZE FOUND'); await browser.close(); return; }
-            console.log('CHOSEN: ' + JSON.stringify(chosen));
-            await page.locator('#d-sizes button', { hasText: chosen.size }).first().click();
-            await page.waitForTimeout(500);
-            console.log('SELECTED TEXT: ' + await page.evaluate(() => (document.getElementById('d-selected') || {}).innerText || ''));
+            const opened = await page.evaluate(() => {
+              const els = [...document.querySelectorAll('*')].filter(e => e.children.length === 0 && e.innerText && e.innerText.includes('E3521'));
+              for (const el of els) {
+                let node = el;
+                for (let i = 0; i < 8 && node; i++) {
+                  if (node.getAttribute && node.getAttribute('onclick')) { node.click(); return node.getAttribute('onclick'); }
+                  node = node.parentElement;
+                }
+              }
+              if (els[0]) { els[0].click(); return 'clicked title'; }
+              return '';
+            });
+            console.log('OPENED VIA: ' + opened);
+            await page.waitForTimeout(1000);
+            console.log('TITLE: ' + await page.evaluate(() => (document.getElementById('d-title') || {}).innerText || ''));
+            console.log('SIZES HTML: ' + await page.evaluate(() => (document.getElementById('d-sizes') || {}).innerHTML || 'NO d-sizes'));
             await page.screenshot({ path: '01-detail.png' });
+            const clicked = await page.evaluate(() => {
+              const btns = [...document.querySelectorAll('#d-sizes button, #d-sizes *')];
+              const size = btns.find(b => b.innerText && b.innerText.trim().startsWith('2-3') && !b.disabled);
+              if (size) { size.click(); return size.innerText.trim(); }
+              return '';
+            });
+            console.log('SIZE CLICKED: ' + clicked);
+            await page.waitForTimeout(600);
+            console.log('SELECTED: ' + await page.evaluate(() => (document.getElementById('d-selected') || {}).innerText || ''));
+            await page.screenshot({ path: '02-size.png' });
             await page.click('#detailAdd');
             await page.waitForTimeout(800);
             await page.evaluate(() => showCart());
@@ -61,7 +60,7 @@ jobs:
             await page.fill('#cCity', 'Casablanca');
             await page.fill('#cAddress', 'Adresse test');
             await page.waitForTimeout(500);
-            await page.screenshot({ path: '02-cart.png', fullPage: true });
+            await page.screenshot({ path: '03-cart.png', fullPage: true });
             console.log('FALLBACK HREF: ' + await page.evaluate(() => (document.getElementById('waFallback') || {}).href || ''));
             const popupPromise = page.context().waitForEvent('page', { timeout: 8000 }).catch(() => null);
             await page.click('#orderSubmitBtn');
@@ -69,14 +68,11 @@ jobs:
             await page.waitForTimeout(1000);
             if (popup) {
               console.log('RESULT: WHATSAPP OPENED');
-              console.log('WHATSAPP URL: ' + popup.url());
               console.log('DECODED: ' + decodeURIComponent(popup.url()));
             } else {
               console.log('RESULT: NO WHATSAPP POPUP');
-              console.log('PAGE URL: ' + page.url());
               console.log('TOAST: ' + await page.evaluate(() => (document.getElementById('toast') || {}).innerText || ''));
             }
-            await page.screenshot({ path: '03-after-order.png', fullPage: true });
             await browser.close();
           })();
           EOF
