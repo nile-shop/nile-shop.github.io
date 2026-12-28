@@ -6,7 +6,7 @@ jobs:
     steps:
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm init -y && npm i playwright && npx playwright install --with-deps chromium
       - name: Run test
         run: |
@@ -16,12 +16,20 @@ jobs:
             const browser = await chromium.launch();
             const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
             await page.goto('https://nile-shop.github.io/', { waitUntil: 'networkidle', timeout: 60000 });
-            await page.screenshot({ path: '1-home.png', fullPage: true });
+            await page.waitForTimeout(1000);
+            await page.screenshot({ path: '1-welcome.png', fullPage: true });
+            await page.evaluate(() => {
+              if (typeof closeWelcomeModal === 'function') closeWelcomeModal();
+              const m = document.getElementById('welcomeModal');
+              if (m) m.remove();
+            });
+            await page.waitForTimeout(500);
+            await page.screenshot({ path: '2-home.png', fullPage: true });
             const text = await page.locator('body').innerText();
             console.log(text.includes('DH') ? 'OK prices found' : 'FAIL no prices');
             await page.getByText('Voir Tailles').first().click();
             await page.waitForTimeout(1500);
-            await page.screenshot({ path: '2-sizes.png', fullPage: true });
+            await page.screenshot({ path: '3-sizes.png', fullPage: true });
             console.log('OK sizes clicked');
             await browser.close();
           })();
