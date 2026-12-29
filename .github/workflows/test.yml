@@ -77,7 +77,7 @@ jobs:
               except Exception as e:
                   check("supabase", "customer can read offers", False, str(e))
               try:
-                  r = requests.get(base + "/rest/v1/products?select=*&limit=100", headers=headers, timeout=20)
+                  r = requests.get(base + "/rest/v1/Products?select=*&limit=100", headers=headers, timeout=20)
                   print("PRODUCTS READ:", r.status_code, r.text[:500])
                   check("supabase", "customer can read products", r.status_code == 200)
                   if r.status_code == 200:
