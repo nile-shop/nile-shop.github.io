@@ -189,7 +189,7 @@ jobs:
               except Exception as e:
                   check("customer", "back does not crash", False, str(e))
               print("DIALOGS:", dialogs)
-              page.screenshot(path="shop.png", full_page=True)
+              page.reload(); page.wait_for_timeout(2500);page.screenshot(path="shop.png", full_page=True)
               browser.close()
 
           print("\n===== FINAL SUMMARY =====")
