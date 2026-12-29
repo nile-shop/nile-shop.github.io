@@ -788,7 +788,7 @@ const REQUEST_TIMEOUT_MS=12000;
 const sbAuth=(window.supabase&&window.supabase.createClient)?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
 const FLASH_END=new Date('2026-12-31T23:59:59');
 
-try{localStorage.removeItem('nile_products_v4')}catch(_){}
+try{localStorage.removeItem('nile_products_v4')}catch(_){logErr(_);}
 
 const SUBCATS={
   Garcon:[{val:'all',label:'الكل'},{val:'T-Shirt',label:'تي شيرت T-Shirt'},{val:'Pantalon',label:'بنطلون Pantalon'},{val:'Short',label:'شورت Short'},{val:'Sweat',label:'سويت Sweat'},{val:'Pull',label:'سترة Pull'},{val:'Chemise',label:'قميص Chemise'},{val:'Ensemble',label:'طقم Ensemble'},{val:'Exterieur',label:'ملابس خارجية'}],
@@ -811,16 +811,16 @@ let PRODUCTS=[];
 let productsLoadError="";
 let productsLoadedOnce=false;
 
-try{localStorage.removeItem('nile_staff_users')}catch(_){}
-try{comments=JSON.parse(localStorage.getItem('nile_comments')||'[]')}catch(e){comments=[]}
-function saveComments(){try{localStorage.setItem('nile_comments',JSON.stringify(comments))}catch(e){}}
+try{localStorage.removeItem('nile_staff_users')}catch(_){logErr(_);}
+try{comments=JSON.parse(localStorage.getItem('nile_comments')||'[]')}catch(e){logErr(e);comments=[]}
+function saveComments(){try{localStorage.setItem('nile_comments',JSON.stringify(comments))}catch(e){logErr(e);}}
 
 function el(id){return document.getElementById(id)}
 function escapeHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
 function safeAttr(v){return escapeHtml(v)}
 function normalizePhone(r){let p=String(r||'').replace(/[^0-9]/g,'');if(p.startsWith('2120'))return '212'+p.slice(4);if(p.startsWith('212'))return p;if(p.startsWith('0'))return '212'+p.slice(1);if(p.length==9)return '212'+p;return p}
 function buildWAUrl(phone,msg){return 'https://wa.me/'+normalizePhone(phone)+'?text='+encodeURIComponent(msg)}
-function openWA(p,m){const url=buildWAUrl(p,m);try{const w=window.open(url,'_blank','noopener');if(!w)return false;return true}catch(_){return false}}
+function openWA(p,m){const url=buildWAUrl(p,m);try{const w=window.open(url,'_blank','noopener');if(!w)return false;return true}catch(_){logErr(_);return false}}
 function toLocalInputVal(iso){if(!iso)return '';const d=new Date(iso);if(Number.isNaN(d.getTime()))return String(iso).slice(0,16);const pad=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`}
 function toIsoOrNull(val){if(!val)return null;const d=new Date(val);return Number.isNaN(d.getTime())?null:d.toISOString()}
 
@@ -847,7 +847,7 @@ function populateSubCatSelect(catVal,subSelectId,selectedVal){
 }
 
 async function getSessionToken(){
-  try{if(sbAuth){const {data}=await sbAuth.auth.getSession();if(data&&data.session&&data.session.access_token)return data.session.access_token}}catch(_){}
+  try{if(sbAuth){const {data}=await sbAuth.auth.getSession();if(data&&data.session&&data.session.access_token)return data.session.access_token}}catch(_){logErr(_);}
   return null;
 }
 async function sbReq(path,opts={}){
@@ -859,7 +859,7 @@ async function sbReq(path,opts={}){
   let res;
   try{
     res=await fetch(SUPABASE_URL+"/rest/v1/"+path,{...opts,headers,signal:controller?controller.signal:undefined});
-  }catch(err){
+  }catch(err){logErr(err);
     if(timeoutId)clearTimeout(timeoutId);
     if(err&&err.name==='AbortError')throw new Error('انتهت مهلة الاتصال بالخادم (انقطاع أو بطء في الشبكة)');
     throw err;
@@ -869,10 +869,27 @@ async function sbReq(path,opts={}){
   if(!res.ok)throw new Error("Supabase "+res.status+": "+txt);
   return txt?JSON.parse(txt):null;
 }
+function logErr(e,where){
+  const clean=String((e&&e.message)||e||'').replace(/eyJ[\w.-]+/g,'[token]').replace(/[\w.+-]+@[\w-]+\.\w+/g,'[email]').replace(/\d{8,}/g,'[number]').slice(0,300);
+  (window.nileErrors=window.nileErrors||[]).push({at:new Date().toISOString(),where:where||'',message:clean});
+  if(window.nileErrors.length>50)window.nileErrors.shift();
+  console.warn('[nile]',where||'',clean);
+}
 function sbErrMsg(e){
   const m=String((e&&e.message)||e||'');
-  if(/مهلة الاتصال|failed to fetch|networkerror|load failed|ERR_/i.test(m))return 'تعذر الاتصال بقاعدة البيانات (تحقق من الاتصال بالإنترنت أو من حالة مشروع Supabase)';
-  return m?('خطأ من الخادم: '+m):'خطأ غير معروف من الخادم';
+  const rules=[[/مهلة|failed to fetch|networkerror|load failed|ERR_/i,'تعذر الاتصال. تحقق من الإنترنت ثم أعد المحاولة.'],
+    [/NO_ROWS/,'لم يتم الحفظ: ليست لديك صلاحية، أو العنصر لم يعد موجودا.'],
+    [/PRICE_MISMATCH/,'تغير السعر. حدّث الصفحة وأعد المحاولة.'],
+    [/INVALID_CODE/,'كود التخفيض غير صالح.'],
+    [/PRODUCT_UNAVAILABLE|SIZE_UNAVAILABLE|INSUFFICIENT|out of stock|stock/i,'المنتج أو المقاس لم يعد متوفرا بالكمية المطلوبة.'],
+    [/ 401\b|JWT|token is expired/i,'انتهت الجلسة. سجّل الدخول من جديد.'],
+    [/ 403\b|row-level security|permission denied|42501/i,'ليست لديك صلاحية لهذه العملية.'],
+    [/ 409\b|duplicate key|23505/i,'هذا العنصر موجود من قبل.'],
+    [/ 413\b|too large|exceeded the maximum/i,'الملف كبير جدا.'],
+    [/mime type|415/i,'نوع الملف غير مسموح.']];
+  const hit=rules.find(r=>r[0].test(m));if(hit)return hit[1];
+  if(/^[\u0600-\u06FF]/.test(m))return m;
+  return 'حدث خطأ في الخادم. أعد المحاولة بعد قليل.';
 }
 async function uploadToBucket(file,prefix="prod"){
   if(!file)return "";
@@ -886,7 +903,7 @@ async function uploadToBucket(file,prefix="prod"){
   let res;
   try{
     res=await fetch(`${SUPABASE_URL}/storage/v1/object/${STORAGE_BUCKET}/${encodeURIComponent(path)}`,{method:"POST",headers,body:file,signal:controller?controller.signal:undefined});
-  }catch(err){
+  }catch(err){logErr(err);
     if(timeoutId)clearTimeout(timeoutId);
     if(err&&err.name==='AbortError')throw new Error('انتهت مهلة رفع الصورة');
     throw err;
@@ -909,8 +926,8 @@ function setSyncErrorBanner(msg){
   }
 }
 
-function closeWelcomeModal(){el('welcomeModal').style.display='none';setTimeout(maybeShowOffers,50);try{sessionStorage.setItem('nile_welcome_seen','1')}catch(_){}}
-function showWelcomeIfNeeded(){try{if(sessionStorage.getItem('nile_welcome_seen')==='1')return}catch(_){}if(window.location.hash!=='#admin')el('welcomeModal').style.display='flex'}
+function closeWelcomeModal(){el('welcomeModal').style.display='none';setTimeout(maybeShowOffers,50);try{sessionStorage.setItem('nile_welcome_seen','1')}catch(_){logErr(_);}}
+function showWelcomeIfNeeded(){try{if(sessionStorage.getItem('nile_welcome_seen')==='1')return}catch(_){logErr(_);}if(window.location.hash!=='#admin')el('welcomeModal').style.display='flex'}
 
 function sizesFor(n,cat,customSize){
   if(customSize)return [String(customSize)];
@@ -1084,11 +1101,11 @@ function mapRowToProduct(r){
 }
 
 let currentLang=localStorage.getItem('nile_lang')||'fr';
-let favs=new Set();try{const _rf=JSON.parse(localStorage.getItem('nile_favs')||'[]');if(Array.isArray(_rf))favs=new Set(_rf.map(x=>String(x)))}catch(_){favs=new Set()}
+let favs=new Set();try{const _rf=JSON.parse(localStorage.getItem('nile_favs')||'[]');if(Array.isArray(_rf))favs=new Set(_rf.map(x=>String(x)))}catch(_){logErr(_);favs=new Set()}
 let c=0,t=0,items=[],cartIdx=[],curPrice=0,curName='',curId=null,curSize='',curColor='',currentCat='all',currentSubCat='all',openSubCatPanel='',currentQ='',filterTaille='Toutes',filterCouleur='Toutes',filterMarque='Toutes';
 
-try{let saved=JSON.parse(localStorage.getItem('nile_cart')||'null');if(saved){const si=Array.isArray(saved.items)?saved.items:[],sc=Array.isArray(saved.cartIdx)?saved.cartIdx:[];si.forEach((label,i)=>{const o=sc[i];if(typeof label==='string'&&o&&o.productId!=null&&typeof o.price==='number'&&Number.isFinite(o.price)&&o.price>0){items.push(label);cartIdx.push(o)}});c=items.length;t=cartIdx.reduce((s,o)=>s+(o.price||0),0)}}catch(e){}
-function saveCart(){try{localStorage.setItem('nile_cart',JSON.stringify({items,cartIdx}))}catch(e){}}
+try{let saved=JSON.parse(localStorage.getItem('nile_cart')||'null');if(saved){const si=Array.isArray(saved.items)?saved.items:[],sc=Array.isArray(saved.cartIdx)?saved.cartIdx:[];si.forEach((label,i)=>{const o=sc[i];if(typeof label==='string'&&o&&o.productId!=null&&typeof o.price==='number'&&Number.isFinite(o.price)&&o.price>0){items.push(label);cartIdx.push(o)}});c=items.length;t=cartIdx.reduce((s,o)=>s+(o.price||0),0)}}catch(e){logErr(e);}
+function saveCart(){try{localStorage.setItem('nile_cart',JSON.stringify({items,cartIdx}))}catch(e){logErr(e);}}
 
 let cartShownTotal=0;
 var offerFilterId='';
@@ -1113,9 +1130,9 @@ function deliveryFee(city,total){
 }
 function updateDeliveryFee(){let city=el('cCity').value;let fee=deliveryFee(city,t);let line=el('deliveryFeeLine');if(line)line.innerText='Livraison: '+fee+' DH | Total avec livraison: '+(t+fee)+' DH'}
 
-let orders=[];try{orders=JSON.parse(localStorage.getItem('nile_orders')||'[]')}catch(e){orders=[]}
+let orders=[];try{orders=JSON.parse(localStorage.getItem('nile_orders')||'[]')}catch(e){logErr(e);orders=[]}
 let orderCounter=parseInt(localStorage.getItem('nile_counter')||'1000');
-function saveOrders(){try{localStorage.setItem('nile_orders',JSON.stringify(orders));localStorage.setItem('nile_counter',String(orderCounter))}catch(e){}}
+function saveOrders(){try{localStorage.setItem('nile_orders',JSON.stringify(orders));localStorage.setItem('nile_counter',String(orderCounter))}catch(e){logErr(e);}}
 function findProductForItem(it){
   if(it&&typeof it==='object'&&it.productId!=null){const byId=findProductById(it.productId);if(byId)return byId}
   let s=String(it||'').toLowerCase(),b=null;
@@ -1215,13 +1232,13 @@ async function fetchMyStaffRole(user){
       };
     }
     return null;
-  }catch(_){return null}
+  }catch(_){logErr(_);return null}
 }
 async function unlockAdminUI(user){
   const roleInfo=await fetchMyStaffRole(user);
   if(!roleInfo){
     adminUnlocked=false;currentAdminUser=null;
-    if(sbAuth){try{await sbAuth.auth.signOut()}catch(_){}}
+    if(sbAuth){try{await sbAuth.auth.signOut()}catch(_){logErr(_);}}
     el('authError').innerText='هذا الحساب غير مصرح له بالدخول إلى لوحة الإدارة (لا يوجد دور في staff_roles)';
     el('adminBox').style.display='none';el('shopWrap').classList.remove('hidden');
     return;
@@ -1237,7 +1254,9 @@ async function submitAdminPass(){
   if(!emailVal||!passVal){el('authError').innerText='يرجى إدخال البريد الإلكتروني وكلمة المرور';return}
   if(!sbAuth){el('authError').innerText='تعذر تهيئة Supabase Auth';return}
   el('authError').innerText='جاري التحقق...';
-  const {data,error}=await sbAuth.auth.signInWithPassword({email:emailVal,password:passVal});
+  let data,error;
+  try{({data,error}=await sbAuth.auth.signInWithPassword({email:emailVal,password:passVal}))}catch(e){error=e}
+  if(error&&error.status!==400){logErr(error,'login');el('authError').innerText=error.status===429?'محاولات كثيرة. انتظر قليلا ثم أعد المحاولة.':'تعذر الاتصال بخادم تسجيل الدخول. أعد المحاولة.';return}
   if(error||!data||!data.session){adminUnlocked=false;currentAdminUser=null;el('authError').innerText='البريد الإلكتروني أو كلمة المرور غير صحيحة';return}
   await unlockAdminUI(data.user);
 }
@@ -1257,7 +1276,7 @@ async function checkAuthSession(){
         updateAdminStats();updateAdminScrollTopBtn();
       }else{el('adminBox').style.display='none';el('shopWrap').classList.remove('hidden')}
     }else{adminUnlocked=false;currentAdminUser=null;el('adminBox').style.display='none';el('shopWrap').classList.remove('hidden')}
-  }catch(_){adminUnlocked=false;currentAdminUser=null;el('adminBox').style.display='none';el('shopWrap').classList.remove('hidden')}
+  }catch(_){logErr(_);adminUnlocked=false;currentAdminUser=null;el('adminBox').style.display='none';el('shopWrap').classList.remove('hidden')}
 }
 
 function toggleAdminSection(key){
@@ -1273,7 +1292,7 @@ function applyAdminPermissionsUI(){
   el('adminUsersSection').style.display=isOwner?'block':'none';
 }
 async function logoutAdmin(){
-  if(sbAuth){try{await sbAuth.auth.signOut()}catch(_){}}
+  if(sbAuth){try{await sbAuth.auth.signOut()}catch(_){logErr(_);}}
   adminUnlocked=false;currentAdminUser=null;closeAuthModal();el('adminBox').style.display='none';
   el('confirmBox').innerHTML='';el('stockList').innerHTML='';el('pendingCommentsBox').innerHTML='';el('approvedCommentsBox').innerHTML='';
   el('shopWrap').classList.remove('hidden');
@@ -1330,7 +1349,7 @@ async function loadStaffUsers(){
       }
     })):[];
     renderStaffUsers();
-  }catch(e){
+  }catch(e){logErr(e);
     staffUsers=[];
     if(box)box.innerHTML='<p style="font-size:12px;color:#e60000;text-align:center">تعذر تحميل المساعدين من Supabase: '+escapeHtml(sbErrMsg(e))+'</p>';
   }
@@ -1363,11 +1382,11 @@ async function saveStaffUser(){
           can_manage_orders:perms.canManageOrders
         })
       });
-      try{await sbReq("profiles?id=eq."+encodeURIComponent(editUserId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({name})})}catch(_){}
+      try{await sbReq("profiles?id=eq."+encodeURIComponent(editUserId),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({name})})}catch(_){logErr(_);}
       resetStaffForm();
       await loadStaffUsers();
       alert('تم تحديث صلاحيات المساعد بنجاح ✅');
-    }catch(e){
+    }catch(e){logErr(e);
       alert('تعذر تحديث الصلاحيات في Supabase: '+sbErrMsg(e));
     }
     return;
@@ -1404,7 +1423,7 @@ async function saveStaffUser(){
     resetStaffForm();
     await loadStaffUsers();
     alert('تم إنشاء المساعد (وضع احتياطي). يُنصح بنشر Edge Function create-staff-user لتأكيد البريد تلقائياً ✅');
-  }catch(e){
+  }catch(e){logErr(e);
     alert('تعذر إنشاء حساب المساعد: '+sbErrMsg(e));
   }
 }
@@ -1433,7 +1452,7 @@ async function deleteStaffUser(i){
     await sbReq("staff_roles?user_id=eq."+encodeURIComponent(u.user_id),{method:"DELETE",headers:{"Prefer":"return=minimal"}});
     await loadStaffUsers();
     alert('تمت إزالة صلاحية المساعد بنجاح ✅');
-  }catch(e){
+  }catch(e){logErr(e);
     alert('تعذر حذف المساعد من Supabase: '+sbErrMsg(e));
   }
 }
@@ -1459,14 +1478,14 @@ function getRecentReviewAttempts(){
   try{
     const arr=JSON.parse(localStorage.getItem('nile_rev_attempts')||'[]');
     return Array.isArray(arr)?arr.filter(ts=>now-Number(ts)<REVIEW_RATE_LIMIT_MS):[];
-  }catch(_){return []}
+  }catch(_){logErr(_);return []}
 }
 function recordReviewAttempt(){
   try{
     const arr=getRecentReviewAttempts();
     arr.push(Date.now());
     localStorage.setItem('nile_rev_attempts',JSON.stringify(arr));
-  }catch(_){}
+  }catch(_){logErr(_);}
 }
 async function submitReview(){
   if(isSubmittingReview)return;
@@ -1486,7 +1505,7 @@ async function submitReview(){
     const ins=await sbReq("comments",{method:"POST",headers:{"Prefer":"return=minimal"},body:JSON.stringify({name,stars,comment:text,status:'pending'})});
     if(Array.isArray(ins)&&ins[0]&&ins[0].id!=null)createdId=ins[0].id;
     else createdId=Date.now();
-  }catch(e){
+  }catch(e){logErr(e);
     isSubmittingReview=false;if(btn){btn.disabled=false;btn.innerText=origBtnText}
     msgEl.style.color='#e60000';
     msgEl.innerText='تعذر إرسال التقييم إلى Supabase ولم يتم حفظه: '+sbErrMsg(e);
@@ -1511,7 +1530,7 @@ async function approveComment(id){
   try{
     const upd=await sbReq("comments?id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify({status:'approved'})});
     if(!Array.isArray(upd)||!upd[0]||upd[0].status!=='approved')throw new Error('لم يُؤكد Supabase اعتماد التعليق (تحقق من الصلاحيات أو وجود التعليق)');
-  }catch(e){alert('فشل اعتماد التعليق في Supabase، لم يتم الاعتماد: '+sbErrMsg(e));return}
+  }catch(e){logErr(e);alert('فشل اعتماد التعليق في Supabase، لم يتم الاعتماد: '+sbErrMsg(e));return}
   r.status='approved';saveComments();renderApprovedReviews();renderAdminComments();updateAdminSectionCounters();
 }
 async function deleteComment(id){
@@ -1520,7 +1539,7 @@ async function deleteComment(id){
   try{
     const del=await sbReq("comments?id=eq."+encodeURIComponent(id),{method:"DELETE",headers:{"Prefer":"return=representation"}});
     if(!Array.isArray(del)||!del.length)throw new Error('لم يُؤكد Supabase حذف التعليق (تحقق من الصلاحيات أو وجود التعليق)');
-  }catch(e){alert('فشل حذف التعليق من Supabase، لم يتم الحذف: '+sbErrMsg(e));return}
+  }catch(e){logErr(e);alert('فشل حذف التعليق من Supabase، لم يتم الحذف: '+sbErrMsg(e));return}
   comments=comments.filter(x=>String(x.id)!==String(id));saveComments();renderApprovedReviews();renderAdminComments();updateAdminSectionCounters();
 }
 function renderAdminComments(){
@@ -1549,7 +1568,7 @@ function renderBestSellers(){
   const sorted=[...visible].sort((a,b)=>(counts[String(b.id)]||0)-(counts[String(a.id)]||0));
   const hasRealSales=sorted.some(p=>(counts[String(p.id)]||0)>0);
   const topList=(hasRealSales?sorted:visible).slice(0,8);
-  bar.innerHTML=topList.map(p=>{const disc=getDiscountInfo(p);const dName=escapeHtml(displayName(p));return '<div class="best-card" onclick="openDetailById(\''+safeAttr(p.id)+'\')"><div class="b-ph">'+(p.img?'<img src="'+safeAttr(p.img)+'" alt="'+dName+'">':dName)+'</div><div class="b-inf"><div class="b-name">'+dName+'</div><div class="b-price">'+disc.newPrice+' '+escapeHtml(T[currentLang].dh)+'</div></div></div>'}).join('');
+  bar.innerHTML=topList.map(p=>{const disc=getDiscountInfo(p);const dName=escapeHtml(displayName(p));return '<div class="best-card" onclick="openDetailById(\''+safeAttr(p.id)+'\')"><div class="b-ph">'+(p.img?'<img loading="lazy" decoding="async" src="'+safeAttr(p.img)+'" alt="'+dName+'">':dName)+'</div><div class="b-inf"><div class="b-name">'+dName+'</div><div class="b-price">'+disc.newPrice+' '+escapeHtml(T[currentLang].dh)+'</div></div></div>'}).join('');
 }
 function renderNewArrivals(){
   const bar=el('newArrivalsBar');if(!bar)return;
@@ -1561,7 +1580,7 @@ function renderNewArrivals(){
     const na=Number(a.id)||0,nb=Number(b.id)||0;
     return nb-na;
   }).slice(0,8);
-  bar.innerHTML=newest.map(p=>{const disc=getDiscountInfo(p);const dName=escapeHtml(displayName(p));return '<div class="best-card" onclick="openDetailById(\''+safeAttr(p.id)+'\')"><div class="b-ph">'+(p.img?'<img src="'+safeAttr(p.img)+'" alt="'+dName+'">':dName)+'</div><div class="b-inf"><div class="b-name">'+dName+'</div><div class="b-price">'+disc.newPrice+' '+escapeHtml(T[currentLang].dh)+'</div></div></div>'}).join('');
+  bar.innerHTML=newest.map(p=>{const disc=getDiscountInfo(p);const dName=escapeHtml(displayName(p));return '<div class="best-card" onclick="openDetailById(\''+safeAttr(p.id)+'\')"><div class="b-ph">'+(p.img?'<img loading="lazy" decoding="async" src="'+safeAttr(p.img)+'" alt="'+dName+'">':dName)+'</div><div class="b-inf"><div class="b-name">'+dName+'</div><div class="b-price">'+disc.newPrice+' '+escapeHtml(T[currentLang].dh)+'</div></div></div>'}).join('');
 }
 
 function applyFilters(){filterTaille=el('filterTaille').value;filterCouleur=el('filterCouleur').value;filterMarque=el('filterMarque').value;render()}
@@ -1637,7 +1656,7 @@ function render(){
       let stockHtml=qty<=0?'<span class="stock low">❌ '+escapeHtml(T[currentLang].sold)+'</span>':(qty===1?'<span class="low-stock-badge">'+escapeHtml(T[currentLang].lastPiece)+'</span>':'<span class="stock">'+escapeHtml(T[currentLang].stock)+qty+'</span>');
       const safeName=escapeHtml(name);
       const pidAttr=safeAttr(p.id);
-      d.innerHTML=badgeHtml+'<div class="ph">'+(p.img?'<img src="'+safeAttr(p.img)+'" alt="'+safeName+'">':safeName)+'</div><div class="inf"><h3>'+safeName+'</h3><span class="meta">⭐ 4.9 | '+escapeHtml(p.cat)+'</span>'+stockHtml+priceHtml+'<div class="card-actions"><button onclick="event.stopPropagation();openDetailById(\''+pidAttr+'\')">'+escapeHtml(T[currentLang].viewSizes)+'</button><button '+(qty<=0?'disabled ':'')+'onclick="event.stopPropagation();addCartById(\''+pidAttr+'\',\'\')">'+(qty<=0?escapeHtml(T[currentLang].sold):escapeHtml(T[currentLang].add))+'</button><button class="fav '+(isFav?'on':'')+'" onclick="event.stopPropagation();toggleFavById(\''+pidAttr+'\')">'+(isFav?'❤️ ':'🤍 ')+escapeHtml(T[currentLang].fav)+'</button></div></div>';
+      d.innerHTML=badgeHtml+'<div class="ph">'+(p.img?'<img loading="lazy" decoding="async" src="'+safeAttr(p.img)+'" alt="'+safeName+'">':safeName)+'</div><div class="inf"><h3>'+safeName+'</h3><span class="meta">⭐ 4.9 | '+escapeHtml(p.cat)+'</span>'+stockHtml+priceHtml+'<div class="card-actions"><button onclick="event.stopPropagation();openDetailById(\''+pidAttr+'\')">'+escapeHtml(T[currentLang].viewSizes)+'</button><button '+(qty<=0?'disabled ':'')+'onclick="event.stopPropagation();addCartById(\''+pidAttr+'\',\'\')">'+(qty<=0?escapeHtml(T[currentLang].sold):escapeHtml(T[currentLang].add))+'</button><button class="fav '+(isFav?'on':'')+'" onclick="event.stopPropagation();toggleFavById(\''+pidAttr+'\')">'+(isFav?'❤️ ':'🤍 ')+escapeHtml(T[currentLang].fav)+'</button></div></div>';
       d.onclick=()=>openDetailById(p.id);grid.appendChild(d);
     });
   }
@@ -1645,7 +1664,7 @@ function render(){
   updateCategoryCounters();renderBestSellers();renderNewArrivals();updateAdminStats();
 }
 
-function toggleFavById(id){const key=String(id);if(favs.has(key))favs.delete(key);else favs.add(key);try{localStorage.setItem('nile_favs',JSON.stringify([...favs]))}catch(_){}render()}
+function toggleFavById(id){const key=String(id);if(favs.has(key))favs.delete(key);else favs.add(key);try{localStorage.setItem('nile_favs',JSON.stringify([...favs]))}catch(_){logErr(_);}render()}
 
 function openDetailById(id){
   let p=findProductById(id);if(!p)return;
@@ -1685,39 +1704,28 @@ function switchDetailImg(thumbEl,url){
   document.querySelectorAll('.detail-thumb').forEach(t=>t.classList.remove('active'));
   if(thumbEl)thumbEl.classList.add('active');
 }
-function compressImageFile(file,maxDim=1200,quality=0.82){
-  return new Promise(resolve=>{
-    if(!file||!file.type||!file.type.startsWith('image/'))return resolve(file);
-    const img=new Image();
-    const reader=new FileReader();
-    reader.onload=ev=>{
-      img.onload=()=>{
-        let w=img.naturalWidth||img.width,h=img.naturalHeight||img.height;
-        if(!w||!h)return resolve(file);
-        if(w>maxDim||h>maxDim){
-          const ratio=Math.min(maxDim/w,maxDim/h);
-          w=Math.max(1,Math.round(w*ratio));
-          h=Math.max(1,Math.round(h*ratio));
-        }
-        const canvas=document.createElement('canvas');
-        canvas.width=w;canvas.height=h;
-        const ctx=canvas.getContext('2d');
-        if(!ctx)return resolve(file);
-        ctx.drawImage(img,0,0,w,h);
-        const outType=file.type==='image/png'?'image/jpeg':file.type;
-        canvas.toBlob(blob=>{
-          if(!blob||blob.size>=file.size)return resolve(file);
-          const base=(file.name||'image').replace(/\.[^.]+$/,'');
-          const ext=outType==='image/webp'?'webp':'jpg';
-          resolve(new File([blob],base+'.'+ext,{type:outType,lastModified:Date.now()}));
-        },outType==='image/webp'?'image/webp':'image/jpeg',quality);
-      };
-      img.onerror=()=>resolve(file);
-      img.src=ev.target.result;
-    };
-    reader.onerror=()=>resolve(file);
-    reader.readAsDataURL(file);
-  });
+async function compressImageFile(file,maxDim=1600,quality=0.85){
+  if(!file||file.nileReady||!['image/jpeg','image/png','image/webp'].includes(file.type))return file;
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();img.src=url;await img.decode();
+    let w=img.naturalWidth,h=img.naturalHeight;const ratio=Math.min(1,maxDim/w,maxDim/h);
+    w=Math.max(1,Math.round(w*ratio));h=Math.max(1,Math.round(h*ratio));
+    const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+    const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0,w,h);
+    let type='image/jpeg';
+    if(file.type!=='image/jpeg'){
+      const d=ctx.getImageData(0,0,w,h).data;
+      for(let k=3;k<d.length;k+=4)if(d[k]<255){type='image/webp';break}
+    }
+    let blob=await new Promise(r=>canvas.toBlob(r,type,quality));
+    if(blob&&type==='image/webp'&&blob.type!=='image/webp')blob=await new Promise(r=>canvas.toBlob(r,'image/png'));
+    if(!blob||blob.size>=file.size)return file;
+    const ext={'image/webp':'webp','image/png':'png'}[blob.type]||'jpg';
+    const out=new File([blob],(file.name||'image').replace(/\.[^.]+$/,'')+'.'+ext,{type:blob.type,lastModified:Date.now()});
+    out.nileReady=true;return out;
+  }catch(e){logErr(e,'compress');return file}
+  finally{URL.revokeObjectURL(url)}
 }
 async function handleNewImgSelect(input){if(!adminUnlocked)return;const file=input.files&&input.files[0];if(!file)return;const comp=await compressImageFile(file);newImgFileObj=comp;const r=new FileReader();r.onload=e=>{newImgData=e.target.result;const p=el('newImgPreview');p.src=newImgData;p.style.display='block'};r.readAsDataURL(comp)}
 async function handleNewImg2Select(input){if(!adminUnlocked)return;const file=input.files&&input.files[0];if(!file)return;const comp=await compressImageFile(file);newImg2FileObj=comp;const r=new FileReader();r.onload=e=>{newImg2Data=e.target.result;const p=el('newImg2Preview');p.src=newImg2Data;p.style.display='block';const b=el('clearNewImg2Btn');if(b)b.style.display='block'};r.readAsDataURL(comp)}
@@ -1748,7 +1756,7 @@ async function adjustQtyById(prodId,delta){
   next.qty=Math.max(0,(Number(next.qty)||0)+delta);
   PRODUCTS[idx]=next;render();renderStock();
   try{const saved=await saveProductToSupabase(next,false);PRODUCTS[idx]=saved;render();renderStock()}
-  catch(e){PRODUCTS[idx]=snapshot;render();renderStock();alert('فشل تحديث المخزون في Supabase وتم إرجاع القيمة السابقة: '+sbErrMsg(e))}
+  catch(e){logErr(e);PRODUCTS[idx]=snapshot;render();renderStock();alert('فشل تحديث المخزون في Supabase وتم إرجاع القيمة السابقة: '+sbErrMsg(e))}
 }
 
 function extractStoragePathFromPublicUrl(url){
@@ -1758,7 +1766,7 @@ function extractStoragePathFromPublicUrl(url){
   const idx=raw.indexOf(marker);
   if(idx<0)return null;
   const rest=raw.slice(idx+marker.length).split('?')[0].split('#')[0];
-  try{return decodeURIComponent(rest)}catch(_){return rest}
+  try{return decodeURIComponent(rest)}catch(_){logErr(_);return rest}
 }
 async function deleteProductImagesFromStorage(prod){
   if(!prod||typeof prod!=='object')return{deleted:0,failed:[]};
@@ -1780,7 +1788,7 @@ async function deleteProductImagesFromStorage(prod){
         const txt=await res.text().catch(()=>'');
         failed.push({path,error:res.status+' '+txt});
       }
-    }catch(e){
+    }catch(e){logErr(e);
       failed.push({path,error:(e&&e.message)||String(e)});
     }
   }
@@ -1792,7 +1800,7 @@ async function removeProductById(prodId){
   const idx=findProductIdxById(prodId);if(idx<0)return;
   const p=PRODUCTS[idx];
   try{if(p.id!=null)await sbReq("Products?id=eq."+encodeURIComponent(p.id),{method:"DELETE",headers:{"Prefer":"return=minimal"}})}
-  catch(e){alert('فشل حذف المنتج من Supabase، لم يتم الحذف: '+sbErrMsg(e));return}
+  catch(e){logErr(e);alert('فشل حذف المنتج من Supabase، لم يتم الحذف: '+sbErrMsg(e));return}
   const stRes=await deleteProductImagesFromStorage(p);
   PRODUCTS.splice(idx,1);render();renderStock();
   if(stRes.failed&&stRes.failed.length){
@@ -1816,7 +1824,7 @@ function renderStock(){
     if(isOwner||canDisc)btns+='<button style="background:#d4af37;color:#000" onclick="openEditModalById(\''+pidAttr+'\')">✏️ تعديل</button>';
     if(canStock){const hasSS=hasPopulatedSizeStock(p);btns+='<button style="background:#eee;color:#000" '+(hasSS?'disabled title="عدّل مخزون المقاسات من نافذة التعديل" ':'')+'onclick="adjustQtyById(\''+pidAttr+'\',-1)">➖</button><button style="background:#25D366;color:#fff" '+(hasSS?'disabled title="عدّل مخزون المقاسات من نافذة التعديل" ':'')+'onclick="adjustQtyById(\''+pidAttr+'\',1)">➕</button>'}
     if(isOwner)btns+='<button style="background:#e60000;color:#fff" onclick="removeProductById(\''+pidAttr+'\')">🗑️</button>';
-    card.innerHTML='<div class="stock-card-top">'+(p.img?'<img src="'+safeAttr(p.img)+'">':'<div class="s-ph">بدون صورة</div>')+'<div style="flex:1;min-width:0"><b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escapeHtml(p.name)+'</b><span style="font-size:12px;color:#e60000;font-weight:bold">'+disc.newPrice+' DH</span> | <span style="font-size:12px">المخزون: <b>'+qty+'</b></span> '+alertBadge+' '+discBadge+promoStatusHtml+'</div></div><div class="row">'+btns+'</div>';
+    card.innerHTML='<div class="stock-card-top">'+(p.img?'<img loading="lazy" decoding="async" src="'+safeAttr(p.img)+'">':'<div class="s-ph">بدون صورة</div>')+'<div style="flex:1;min-width:0"><b style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escapeHtml(p.name)+'</b><span style="font-size:12px;color:#e60000;font-weight:bold">'+disc.newPrice+' DH</span> | <span style="font-size:12px">المخزون: <b>'+qty+'</b></span> '+alertBadge+' '+discBadge+promoStatusHtml+'</div></div><div class="row">'+btns+'</div>';
     list.appendChild(card);
   });
 }
@@ -1897,8 +1905,8 @@ async function saveEditProduct(){
       if(ssInputs.length){const newSS={};ssInputs.forEach(inp=>{const k=String(inp.dataset.size||'').trim();if(k)newSS[k]=Math.max(0,Number(inp.value)||0)});next.sizeStock=newSS;next.qty=getTotalQtyFromSizeStock(newSS)}
       else{next.sizeStock={};next.qty=Math.max(0,Number(el('editQty').value)||0)}
     }
-    if(editImgFileObj){try{next.img=await uploadToBucket(editImgFileObj,"edit_"+p.id)}catch(e){alert('تعذر رفع الصورة الجديدة إلى Supabase ولم يتم الحفظ، بياناتك محفوظة: '+sbErrMsg(e));return}}
-    if(editImg2FileObj){try{next.img2=await uploadToBucket(editImg2FileObj,"edit2_"+p.id)}catch(e){alert('تعذر رفع الصورة الثانية إلى Supabase ولم يتم الحفظ، بياناتك محفوظة: '+sbErrMsg(e));return}}
+    if(editImgFileObj){try{next.img=await uploadToBucket(editImgFileObj,"edit_"+p.id)}catch(e){logErr(e);alert('تعذر رفع الصورة الجديدة إلى Supabase ولم يتم الحفظ، بياناتك محفوظة: '+sbErrMsg(e));return}}
+    if(editImg2FileObj){try{next.img2=await uploadToBucket(editImg2FileObj,"edit2_"+p.id)}catch(e){logErr(e);alert('تعذر رفع الصورة الثانية إلى Supabase ولم يتم الحفظ، بياناتك محفوظة: '+sbErrMsg(e));return}}
     else if(editImg2Removed){next.img2=''}
   }
   if(isOwner||canDisc){
@@ -1906,7 +1914,7 @@ async function saveEditProduct(){
     next.discountPct=pct;next.discountStart=pct>0?(el('editDiscountStart').value||'').trim():'';next.discountEnd=pct>0?(el('editDiscountEnd').value||'').trim():'';
   }
   try{const saved=await saveProductToSupabase(next,false);PRODUCTS[idx]=saved;render();renderStock();closeEditModal();alert('تم حفظ التعديلات في Supabase بنجاح ✅')}
-  catch(e){PRODUCTS[idx]=snapshot;render();renderStock();alert('فشل حفظ التعديلات في Supabase ولم يتم اعتمادها، بياناتك محفوظة في نافذة التعديل: '+sbErrMsg(e))}
+  catch(e){logErr(e);PRODUCTS[idx]=snapshot;render();renderStock();alert('فشل حفظ التعديلات في Supabase ولم يتم اعتمادها، بياناتك محفوظة في نافذة التعديل: '+sbErrMsg(e))}
 }
 
 function renderSubCatsBar(cat){const bar=el('subcatsBar');if(!bar)return;if(!cat||cat==='all'||!SUBCATS[cat]){bar.classList.remove('open');bar.innerHTML='';return}bar.innerHTML=SUBCATS[cat].map(s=>'<button type="button" class="subcat-btn '+(currentSubCat===s.val?'active':'')+'" onclick="selectSubCat(\''+safeAttr(s.val)+'\')">'+escapeHtml(s.label)+'</button>').join('');bar.classList.add('open')}
@@ -1943,7 +1951,7 @@ function validateCartAvailability(){
   }
   return{ok:true};
 }
-function showCart(){try{loadSupabaseData()}catch(_){}if(productsLoadedOnce&&!productsLoadError)syncCartPrices();cartShownTotal=t;renderCartList();el('cartDetail').style.display='block'}
+function showCart(){try{loadSupabaseData()}catch(_){logErr(_);}if(productsLoadedOnce&&!productsLoadError)syncCartPrices();cartShownTotal=t;renderCartList();el('cartDetail').style.display='block'}
 function renderCartList(){let l=el('cartList');if(c==0)l.innerHTML='<p>'+escapeHtml(T[currentLang].cartEmpty)+'</p>';else l.innerHTML=items.map((it,ix)=>'<div style="display:flex;justify-content:space-between;padding:8px;border:1px solid #eee;border-radius:8px;margin-bottom:6px"><span>'+escapeHtml(it)+'</span><button onclick="removeOneCart('+ix+')" style="background:#e60000;color:#fff;border:none;padding:6px 10px;border-radius:8px">❌</button></div>').join('');const chk=c>0?validateCartAvailability():{ok:true};if(!chk.ok)l.innerHTML+='<div style="background:#fff0f0;border:2px solid #e60000;color:#900;padding:8px;border-radius:8px;font-size:12px;font-weight:bold;margin-top:6px">⚠️ '+escapeHtml(chk.msg)+'</div>';el('cartDetailTotal').innerText=T[currentLang].cart+c+T[currentLang].total+t+T[currentLang].dh;updateDeliveryFee()}
 function closeCartDetail(){el('cartDetail').style.display='none';const fb=el('waFallbackBox');if(fb)fb.style.display='none'}
 
@@ -1958,7 +1966,7 @@ async function adjustProductStockForLine(o,ii,deltaQty){
   else{next.qty=Math.max(0,(Number(next.qty)||0)+deltaQty)}
   PRODUCTS[idx]=next;
   try{const saved=await saveProductToSupabase(next,false);PRODUCTS[idx]=saved;return true}
-  catch(e){PRODUCTS[idx]=snapshot;alert('فشل تحديث مخزون المنتج في Supabase وتم إرجاع التغيير: '+sbErrMsg(e));return false}
+  catch(e){logErr(e);PRODUCTS[idx]=snapshot;alert('فشل تحديث مخزون المنتج في Supabase وتم إرجاع التغيير: '+sbErrMsg(e));return false}
 }
 async function deductOrderStockOnce(o){
   ensure(o);if(o.stockDeducted)return true;
@@ -2003,7 +2011,7 @@ function renderConfirm(){
     ensure(o);const key=String(o.id||o.num||oi),isOpen=openOrderIds.has(key),nt=calcTotal(o),fee=deliveryFee(o.city,nt);o.deliveryFee=fee;
     const totalCount=o.lineItems.reduce((s,li)=>s+Math.max(1,Number(li.qty||1)),0)||o.items.length;
     const rawStatus=o.statusAll||computeOrderStatusAll(o)||'قيد الانتظار',statusLabel=escapeHtml(rawStatus==='قيد الانتظار'?'جديد':rawStatus),cardClass=getOrderStatusClass(rawStatus),waAction=waActionByOrderKey[key];
-    let itemsHtml=o.items.map((it,ii)=>{let st=escapeHtml(o.status[ii]||'قيد الانتظار'),pr=Number(o.prices[ii]||0),prod=findProductForItem((o.lineItems&&o.lineItems[ii])||it);let thumbHtml=(prod&&prod.img)?'<img class="order-item-thumb" src="'+safeAttr(prod.img)+'" alt="">':'<div class="order-item-thumb-ph">بدون صورة</div>';return '<div class="order-item-row">'+thumbHtml+'<div class="order-item-main"><span><b>'+escapeHtml(it)+'</b> ('+pr+' DH)</span><span class="order-item-badge">'+st+'</span></div><div class="order-item-btns"><button onclick="setItemStatus('+oi+','+ii+',\'مقبول\')" style="background:#000;color:#d4af37;border:1px solid #d4af37">✅ مقبول</button><button onclick="setItemStatus('+oi+','+ii+',\'قيد الانتظار\')" style="background:#eee;color:#000;border:1px solid #ccc">⏳ انتظار</button><button onclick="setItemStatus('+oi+','+ii+',\'ملغي\')" style="background:#e60000;color:#fff">❌ ملغي</button></div></div>'}).join('');
+    let itemsHtml=o.items.map((it,ii)=>{let st=escapeHtml(o.status[ii]||'قيد الانتظار'),pr=Number(o.prices[ii]||0),prod=findProductForItem((o.lineItems&&o.lineItems[ii])||it);let thumbHtml=(prod&&prod.img)?'<img loading="lazy" decoding="async" class="order-item-thumb" src="'+safeAttr(prod.img)+'" alt="">':'<div class="order-item-thumb-ph">بدون صورة</div>';return '<div class="order-item-row">'+thumbHtml+'<div class="order-item-main"><span><b>'+escapeHtml(it)+'</b> ('+pr+' DH)</span><span class="order-item-badge">'+st+'</span></div><div class="order-item-btns"><button onclick="setItemStatus('+oi+','+ii+',\'مقبول\')" style="background:#000;color:#d4af37;border:1px solid #d4af37">✅ مقبول</button><button onclick="setItemStatus('+oi+','+ii+',\'قيد الانتظار\')" style="background:#eee;color:#000;border:1px solid #ccc">⏳ انتظار</button><button onclick="setItemStatus('+oi+','+ii+',\'ملغي\')" style="background:#e60000;color:#fff">❌ ملغي</button></div></div>'}).join('');
     let waBoxHtml='';
     if(waAction&&waAction.url)waBoxHtml='<div class="wa-action-box"><p>'+escapeHtml(waAction.text)+'</p><div class="wa-action-btns"><a href="'+safeAttr(waAction.url)+'" target="_blank" rel="noopener" style="background:#25D366;color:#fff">📲 فتح واتساب الآن</a><button type="button" onclick="replyToCustomer('+oi+',\''+safeAttr(waAction.status)+'\')" style="background:#000;color:#d4af37">🔄 إعادة المحاولة</button><button type="button" onclick="dismissWaAction(\''+safeAttr(key)+'\')" style="background:#eee;color:#000">إغلاق</button></div></div>';
     return '<div class="order-card '+cardClass+(isOpen?' open':'')+'"><div class="order-summary-bar" onclick="toggleOrderCard(\''+safeAttr(key)+'\')"><div class="order-summary-meta"><b>🧾 '+escapeHtml(o.num||'NILE-')+'</b><span>👤 '+escapeHtml(o.name||'')+'</span><span>📦 '+totalCount+'</span><span>💰 '+(nt+fee)+' DH</span></div><div style="display:flex;align-items:center;gap:6px"><span class="order-status-badge">'+statusLabel+'</span><span>'+(isOpen?'▾':'▸')+'</span></div></div><div class="order-details-panel"><p><b>📞 الهاتف:</b> '+escapeHtml(o.phone||'')+' | <b>المدينة:</b> '+escapeHtml(o.city||'')+'</p>'+(o.address?'<p><b>📍 العنوان:</b> '+escapeHtml(o.address)+'</p>':'')+itemsHtml+'<p><b>💰 الثمن:</b> '+nt+' DH (+ توصيل '+fee+' DH = '+(nt+fee)+' DH)</p><div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap"><button onclick="replyToCustomer('+oi+',\'مقبول\')" style="flex:1;min-width:72px;padding:9px 4px;background:#000;color:#d4af37;border:1px solid #d4af37;border-radius:8px;font-weight:bold;font-size:11px">✅ مقبول</button><button onclick="replyToCustomer('+oi+',\'جاري التوصيل\')" style="flex:1;min-width:86px;padding:9px 4px;background:#e67e22;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:11px">🚚 جاري التوصيل</button><button onclick="replyToCustomer('+oi+',\'تم التوصيل\')" style="flex:1;min-width:78px;padding:9px 4px;background:#25D366;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:11px">📦 تم التوصيل</button><button onclick="replyToCustomer('+oi+',\'ملغي\')" style="flex:1;min-width:68px;padding:9px 4px;background:#e60000;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:11px">❌ ملغي</button></div>'+waBoxHtml+''+((currentAdminUser&&currentAdminUser.role==='owner')?'<button onclick="deleteOrder('+oi+')" style="width:100%;padding:7px;background:#eee;border:none;border-radius:8px;margin-top:4px;font-size:12px">🗑️ حذف الطلب</button>':'')+'</div></div>';
@@ -2019,7 +2027,7 @@ async function setItemStatus(oi,ii,status){
   }
   o.status[ii]=status;o.statusAll=computeOrderStatusAll(o);
   let nt=calcTotal(o),fee=deliveryFee(o.city,nt);o.deliveryFee=fee;o.total=nt;
-  try{if(o.id)await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:o.statusAll,product:JSON.stringify(o),total:nt+fee})})}catch(e){alert('تعذر حفظ حالة الطلب في Supabase: '+sbErrMsg(e));return}
+  try{if(o.id)await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:o.statusAll,product:JSON.stringify(o),total:nt+fee})})}catch(e){logErr(e);alert('تعذر حفظ حالة الطلب في Supabase: '+sbErrMsg(e));return}
   saveOrders();render();if(adminUnlocked)renderStock();renderConfirm();updateAdminStats();
 }
 
@@ -2031,7 +2039,7 @@ async function replyToCustomer(oi,status){
     for(let ii=0;ii<o.items.length;ii++){const li=o.lineItems[ii]||{};if(!isCancelledStatus(o.status[ii]||'')){if(o.stockDeducted&&li.deducted){const ok=await adjustProductStockForLine(o,ii,Math.max(1,Number(li.qty||1)));if(!ok){Object.assign(o,JSON.parse(snapOrder));return}li.deducted=false}o.status[ii]='ملغي'}}
   }else if(status==='تم التوصيل'){for(let ii=0;ii<o.items.length;ii++){if(!isCancelledStatus(o.status[ii]||''))o.status[ii]='تم التوصيل'}}
   o.statusAll=status;let nt=calcTotal(o),fee=deliveryFee(o.city,nt);o.deliveryFee=fee;o.total=nt;
-  try{if(o.id)await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:status,product:JSON.stringify(o),total:nt+fee})})}catch(e){
+  try{if(o.id)await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:status,product:JSON.stringify(o),total:nt+fee})})}catch(e){logErr(e);
     Object.assign(o,JSON.parse(snapOrder));
     waActionByOrderKey[key]={status,text:'تم تحديث الحالة محلياً فقط أو تعذر الاتصال بـ Supabase أثناء الحفظ — يمكنك إعادة المحاولة.',url:buildWAUrl(o.phone,status==='مقبول'?buildAcceptedOrderMessage(o,nt,fee):status==='جاري التوصيل'?buildShippingOrderMessage(o,nt,fee):status==='ملغي'?`مرحباً ${o.name}، نحيطكم علماً بأنه تم إلغاء الطلب رقم ${o.num}، ويسعدنا تواصلكم معنا لأي استفسار — Nile Shop.`:`مرحباً ${o.name}، تم توصيل طلبكم رقم ${o.num} بنجاح، نتمنى لكم تجربة مميزة مع Nile Shop.`)};
     openOrderIds.add(key);renderConfirm();alert('تعذر تحديث الطلب في Supabase: '+sbErrMsg(e));return;
@@ -2051,7 +2059,7 @@ async function deleteOrder(oi){
   if(!currentAdminUser||currentAdminUser.role!=='owner')return alert('حذف الطلبات متاح للمالك فقط');
   if(!confirm(T[currentLang].confirmDelOrder))return;
   const o=orders[oi];
-  if(o&&o.id){try{await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"DELETE",headers:{"Prefer":"return=minimal"}})}catch(e){alert('فشل حذف الطلب من Supabase، لم يتم الحذف: '+sbErrMsg(e));return}}
+  if(o&&o.id){try{await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"DELETE",headers:{"Prefer":"return=minimal"}})}catch(e){logErr(e);alert('فشل حذف الطلب من Supabase، لم يتم الحذف: '+sbErrMsg(e));return}}
   if(o&&Array.isArray(o.items)){ensure(o);if(o.stockDeducted){for(let ii=0;ii<o.items.length;ii++){const li=o.lineItems[ii]||{};if(!isCancelledStatus(o.status[ii]||'')&&li.deducted){await adjustProductStockForLine(o,ii,Math.max(1,Number(li.qty||1)));li.deducted=false}}}}
   orders.splice(oi,1);saveOrders();render();if(adminUnlocked)renderStock();renderConfirm();updateAdminStats();
 }
@@ -2067,7 +2075,7 @@ async function trackOrder(){
     if(!rows||!rows.length){r.innerHTML='Aucune commande trouvée. Vérifiez le numéro de commande et le téléphone.';return}
     const o=rows[0],stLabel=(o.status==='قيد الانتظار'?'جديد':(o.status||''));
     r.innerHTML='<div style="border:1px solid #ddd;padding:8px;border-radius:8px">🧾 '+escapeHtml(o.order_num)+' - '+escapeHtml(stLabel)+' - '+o.total+' DH - '+escapeHtml((o.items||[]).join(', '))+'</div>';
-  }catch(e){r.innerHTML='Service momentanément indisponible, réessayez dans un instant.'}
+  }catch(e){logErr(e);r.innerHTML='Service momentanément indisponible, réessayez dans un instant.'}
 }
 
 let isSubmittingOrder=false;
@@ -2090,7 +2098,7 @@ async function orderWA(){
     const rows=await sbReq("Products?select=*&order=id.asc");
     if(!Array.isArray(rows))throw new Error('BAD_PRODUCTS');
     PRODUCTS=rows.map(mapRowToProduct);productsLoadError="";productsLoadedOnce=true;
-  }catch(_){stopSubmit();alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return}
+  }catch(_){logErr(_);stopSubmit();alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return}
   const availChk=validateCartAvailability();if(!availChk.ok){stopSubmit();alert(availChk.msg);showCart();return}
   syncCartPrices();render();
   if(t!==cartShownTotal){stopSubmit();showCart();alert({fr:'Les prix ont changé. Nouveau total des produits : '+t+' DH. Vérifiez puis renvoyez la commande.',ar:'تغيرت الأسعار. مجموع المنتجات الجديد: '+t+' درهم. راجع السلة ثم أعد الإرسال.',en:'Prices have changed. New items total: '+t+' MAD. Please review and send again.'}[currentLang]);return}
@@ -2102,7 +2110,7 @@ async function orderWA(){
     const row=Array.isArray(res)?res[0]:res;
     if(!row||row.id==null||!row.order_num)throw new Error('MISSING_ORDER_NUM');
     no.id=row.id;no.num=String(row.order_num);
-  }catch(_){
+  }catch(_){logErr(_);
     isSubmittingOrder=false;if(submitBtn){submitBtn.disabled=false;submitBtn.innerText=origBtnText}
     alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return;
   }
@@ -2112,7 +2120,7 @@ async function orderWA(){
   const waUrl=buildWAUrl('212601593098',msg);
   c=0;t=0;items=[];cartIdx=[];saveCart();upd();render();
   isSubmittingOrder=false;if(submitBtn){submitBtn.disabled=false;submitBtn.innerText=origBtnText}
-  let popup=null;try{popup=window.open(waUrl,'_blank','noopener')}catch(_){popup=null}
+  let popup=null;try{popup=window.open(waUrl,'_blank','noopener')}catch(_){logErr(_);popup=null}
   if(popup){closeCartDetail();alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num)}
   else if(fbBox&&fbText&&fbLink){fbText.innerText='تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num+' — اضغط الزر بالأسفل لفتح WhatsApp:';fbLink.href=waUrl;fbBox.style.display='block'}
   else alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num);
@@ -2132,14 +2140,14 @@ async function addProduct(){
   const discStart=discPct>0?(el('newDiscountStart').value||'').trim():'',discEnd=discPct>0?(el('newDiscountEnd').value||'').trim():'';
   const dErr=discountDateError(discPct,discStart,discEnd);if(dErr)return alert(dErr);
   let imgUrl=newImgData||'',imgUrl2=newImg2Data||'';
-  if(newImgFileObj){try{imgUrl=await uploadToBucket(newImgFileObj,"new")}catch(e){return alert('تعذر رفع صورة المنتج إلى Supabase ولم تتم الإضافة، بياناتك محفوظة: '+sbErrMsg(e))}}
-  if(newImg2FileObj){try{imgUrl2=await uploadToBucket(newImg2FileObj,"new2")}catch(e){return alert('تعذر رفع الصورة الثانية إلى Supabase ولم تتم الإضافة، بياناتك محفوظة: '+sbErrMsg(e))}}
+  if(newImgFileObj){try{imgUrl=await uploadToBucket(newImgFileObj,"new")}catch(e){logErr(e);return alert('تعذر رفع صورة المنتج إلى Supabase ولم تتم الإضافة، بياناتك محفوظة: '+sbErrMsg(e))}}
+  if(newImg2FileObj){try{imgUrl2=await uploadToBucket(newImg2FileObj,"new2")}catch(e){logErr(e);return alert('تعذر رفع الصورة الثانية إلى Supabase ولم تتم الإضافة، بياناتك محفوظة: '+sbErrMsg(e))}}
   const draft={id:null,name:n,nameAr:(el('newNameAr').value||'').trim(),nameEn:(el('newNameEn').value||'').trim(),price,cat,subCat,brand,qty,show:true,img:imgUrl,img2:imgUrl2,customSize:sz,customColor:col,discountPct:discPct,discountStart:discStart,discountEnd:discEnd,sizeStock};
   try{
     const created=await saveProductToSupabase(draft,true);PRODUCTS.unshift(created);
     el('newName').value='';el('newNameAr').value='';el('newNameEn').value='';el('newPrice').value='';el('newDiscountPct').value='';el('newDiscountStart').value='';el('newDiscountEnd').value='';el('newSubCat').value='';el('newSize').value='';el('newQty').value='0';el('newImgPreview').style.display='none';newImgData='';newImgFileObj=null;clearNewImg2();
     refreshNewSizeStockGrid();render();renderStock();updateAdminStats();alert('تمت إضافة المنتج وحفظه في Supabase بنجاح ✅');
-  }catch(e){alert('تعذر حفظ المنتج في Supabase ولم تتم إضافته، بياناتك محفوظة في النموذج: '+sbErrMsg(e))}
+  }catch(e){logErr(e);alert('تعذر حفظ المنتج في Supabase ولم تتم إضافته، بياناتك محفوظة في النموذج: '+sbErrMsg(e))}
 }
 
 async function loadSupabaseData(){
@@ -2148,17 +2156,17 @@ async function loadSupabaseData(){
     const rows=await sbReq("Products?select=*&order=id.asc");
     if(!Array.isArray(rows))throw new Error("استجابة غير صالحة من جدول Products");
     PRODUCTS=rows.map(mapRowToProduct);productsLoadError="";productsLoadedOnce=true;setSyncErrorBanner("");syncCartPrices();if(el('cartDetail').style.display==='block')renderCartList();render();if(adminUnlocked)renderStock();
-  }catch(e){prodErr=e;PRODUCTS=[];productsLoadError=sbErrMsg(e);productsLoadedOnce=true;setSyncErrorBanner('تعذر تحميل المنتجات من Supabase: '+productsLoadError);render();if(adminUnlocked)renderStock()}
+  }catch(e){logErr(e);prodErr=e;PRODUCTS=[];productsLoadError=sbErrMsg(e);productsLoadedOnce=true;setSyncErrorBanner('تعذر تحميل المنتجات من Supabase: '+productsLoadError);render();if(adminUnlocked)renderStock()}
   try{
     const commentsQuery=adminUnlocked?"comments?select=*&order=id.desc":"comments?select=*&status=eq.approved&order=id.desc";
     const cRows=await sbReq(commentsQuery);
     if(Array.isArray(cRows)){comments=cRows.map(r=>({id:r.id,name:r.name||'',stars:Number(r.stars)||5,text:r.comment||r.text||'',status:r.status||'pending',created_at:String(r.created_at||'').slice(0,10)}));saveComments();renderApprovedReviews();if(adminUnlocked){renderAdminComments();updateAdminSectionCounters()}}
-  }catch(_){}
+  }catch(_){logErr(_);}
   if(!adminUnlocked)return;
   try{
     const oRows=await sbReq("orders?select=*&order=created_at.desc");
     if(Array.isArray(oRows)){orders=oRows.map(row=>{let d=typeof row.product==='string'?JSON.parse(row.product||'null'):row.product;return d&&typeof d==='object'?{...d,id:row.id,num:d.num||('NILE-'+row.id),statusAll:d.statusAll||row.status||'قيد الانتظار'}:{id:row.id,num:'NILE-'+row.id,name:row.name||'',phone:row.phone||'',city:row.city||'',address:'',items:[String(row.product||'')],prices:[Number(row.total||0)],status:[],statusAll:row.status||'قيد الانتظار',total:Number(row.total||0),deliveryFee:0,dateISO:String(row.created_at||'').slice(0,10)}});saveOrders();renderConfirm();updateAdminStats()}
-  }catch(e){if(!prodErr)alert('تعذر تحميل الطلبات من Supabase: '+sbErrMsg(e))}
+  }catch(e){logErr(e);if(!prodErr)alert('تعذر تحميل الطلبات من Supabase: '+sbErrMsg(e))}
 }
 
 function setLang(l){
@@ -2221,7 +2229,7 @@ setInterval(()=>{
 },1000);
 
 function prefillTrackOrderFromUrl(){
-  try{const params=new URLSearchParams(window.location.search||''),qNum=params.get('order')||'',hMatch=(window.location.hash||'').match(/order=([^&]+)/),num=(qNum||(hMatch?decodeURIComponent(hMatch[1]):'')).trim();if(num&&el('trackNum'))el('trackNum').value=num}catch(_){}
+  try{const params=new URLSearchParams(window.location.search||''),qNum=params.get('order')||'',hMatch=(window.location.hash||'').match(/order=([^&]+)/),num=(qNum||(hMatch?decodeURIComponent(hMatch[1]):'')).trim();if(num&&el('trackNum'))el('trackNum').value=num}catch(_){logErr(_);}
 }
 
 populateSubCatSelect('Garcon','newSubCat','');
@@ -2292,7 +2300,7 @@ async function adjustQtyById(prodId,delta){
       else PRODUCTS[idx].qty=Math.max(0,(Number(p.qty)||0)+(Number(delta)||0));
     }
     render();renderStock();
-  }catch(e){
+  }catch(e){logErr(e);
     PRODUCTS[idx]=snapshot;render();renderStock();
     if(/404|PGRST202|function.*does not exist/i.test(String(e&&e.message||''))){
       alert('توقفت العملية: دالة adjust_product_stock_atomic غير موجودة في Supabase. يرجى تشغيل ملف SQL النهائي أولاً.');
@@ -2325,7 +2333,7 @@ async function adjustProductStockForLine(o,ii,deltaQty){
       if(Array.isArray(refreshed)&&refreshed[0])applyProductRowFromRpc(refreshed[0]);
     }
     return true;
-  }catch(e){
+  }catch(e){logErr(e);
     PRODUCTS[idx]=snapshot;
     if(/404|PGRST202|function.*does not exist/i.test(String(e&&e.message||''))){
       alert('توقفت العملية: دالة adjust_product_stock_atomic غير موجودة في Supabase. يرجى تشغيل ملف SQL النهائي أولاً.');
@@ -2383,7 +2391,7 @@ async function setItemStatus(oi,ii,status){
       });
       if(Array.isArray(rpcRes.products)){rpcRes.products.forEach(applyProductRowFromRpc)}
     }
-  }catch(e){
+  }catch(e){logErr(e);
     Object.assign(o,snapOrder);
     if(/404|PGRST202|function.*does not exist/i.test(String(e&&e.message||''))){
       alert('توقفت العملية: دالة apply_order_stock_atomic غير موجودة في Supabase. يرجى تشغيل ملف SQL النهائي أولاً.');
@@ -2453,7 +2461,7 @@ async function replyToCustomer(oi,status){
       });
       if(Array.isArray(rpcRes.products)){rpcRes.products.forEach(applyProductRowFromRpc)}
     }
-  }catch(e){
+  }catch(e){logErr(e);
     Object.assign(o,JSON.parse(snapOrder));
     if(/404|PGRST202|function.*does not exist/i.test(String(e&&e.message||''))){
       alert('توقفت العملية: دالة apply_order_stock_atomic غير موجودة في Supabase. يرجى تشغيل ملف SQL النهائي أولاً.');
@@ -2644,7 +2652,7 @@ async function loadOffers(){
       render();upd();maybeShowOffers();
       if(adminUnlocked)renderOffersAdminList();
     }
-  }catch(_){}
+  }catch(_){logErr(_);}
 }
 
 // --- Admin Offers UI ---
@@ -2868,7 +2876,7 @@ async function saveOffer(){
     resetOfferForm();
     await loadOffers();
     alert('تم حفظ العرض بنجاح ✅');
-  }catch(e){
+  }catch(e){logErr(e);
     alert('فشل حفظ العرض في Supabase: '+sbErrMsg(e));
   }
 }
@@ -2878,7 +2886,7 @@ async function toggleOfferActive(id,nextState){
   try{
     await sbReq("offers?id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({is_active:Boolean(nextState)})});
     await loadOffers();
-  }catch(e){
+  }catch(e){logErr(e);
     alert('فشل تحديث حالة العرض: '+sbErrMsg(e));
   }
 }
@@ -2889,7 +2897,7 @@ async function deleteOffer(id){
   try{
     await sbReq("offers?id=eq."+encodeURIComponent(id),{method:"DELETE",headers:{"Prefer":"return=minimal"}});
     await loadOffers();
-  }catch(e){
+  }catch(e){logErr(e);
     alert('فشل حذف العرض: '+sbErrMsg(e));
   }
 }
@@ -2983,7 +2991,7 @@ async function fetchServerQuote(){
       return data;
     }
     throw new Error('BAD_QUOTE');
-  }catch(e){
+  }catch(e){logErr(e);
     if(mySeq!==quoteRequestSeq)return lastQuote;
     isQuoting=false;
     const rawMsg=String((e&&e.message)||e||'');
@@ -3134,7 +3142,7 @@ orderWA=async function(){
     const rows=await sbReq("Products?select=*&order=id.asc");
     if(!Array.isArray(rows))throw new Error('BAD_PRODUCTS');
     PRODUCTS=rows.map(mapRowToProduct);productsLoadError="";productsLoadedOnce=true;
-  }catch(_){stopSubmit();alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return}
+  }catch(_){logErr(_);stopSubmit();alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return}
   const availChk=validateCartAvailability();if(!availChk.ok){stopSubmit();alert(availChk.msg);showCart();return}
   syncCartPrices();render();
 
@@ -3158,7 +3166,7 @@ orderWA=async function(){
     const row=Array.isArray(res)?res[0]:res;
     if(!row||row.id==null||!row.order_num)throw new Error('MISSING_ORDER_NUM');
     no.id=row.id;no.num=String(row.order_num);
-  }catch(err){
+  }catch(err){logErr(err);
     stopSubmit();
     const em=String((err&&err.message)||err||'');
     if(/PRICE_MISMATCH/i.test(em)){
@@ -3181,7 +3189,7 @@ orderWA=async function(){
   if(el('clearPromoBtn'))el('clearPromoBtn').style.display='none';
   if(el('cartPromoMsg'))el('cartPromoMsg').textContent='';
   isSubmittingOrder=false;if(submitBtn){submitBtn.disabled=false;submitBtn.innerText=origBtnText}
-  let popup=null;try{popup=window.open(waUrl,'_blank','noopener')}catch(_){popup=null}
+  let popup=null;try{popup=window.open(waUrl,'_blank','noopener')}catch(_){logErr(_);popup=null}
   if(popup){closeCartDetail();alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num)}
   else if(fbBox&&fbText&&fbLink){fbText.innerText='تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num+' — اضغط الزر بالأسفل لفتح WhatsApp:';fbLink.href=waUrl;fbBox.style.display='block'}
   else alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num);
@@ -3216,11 +3224,11 @@ function offerRemaining(o){
 let offersLoaded=false;
 function maybeShowOffers(){
   if(!offersLoaded||el('welcomeModal').style.display==='flex'||adminUnlocked||location.hash==='#admin')return;
-  try{if(sessionStorage.getItem('nile_offers_seen'))return}catch(_){}
+  try{if(sessionStorage.getItem('nile_offers_seen'))return}catch(_){logErr(_);}
   const list=OFFERS.filter(o=>isOfferActiveNow(o)&&!String(o.code||'').trim()&&o.show_popup!==false);if(!list.length)return;
-  el('offersList').innerHTML=list.map(o=>'<div onclick="openOffer(\''+safeAttr(o.id)+'\')" style="cursor:pointer;margin-bottom:12px;border-radius:14px;overflow:hidden;border:1px solid #eee">'+(o.image_url?'<img src="'+safeAttr(o.image_url)+'" alt="'+safeAttr(o.name)+'" style="width:100%;display:block">':'<div style="background:#e60000;color:#fff;text-align:center;padding:30px 14px;font-weight:bold"><div style="font-size:26px">'+escapeHtml(o.name)+'</div><div style="font-size:17px;margin-top:8px">'+escapeHtml(offerLong(o))+'</div></div>')+(o.ends_at?'<div style="text-align:center;padding:8px;font-weight:bold;color:#e60000;font-size:13px">⏳ '+offerRemaining(o)+'</div>':'')+'</div>').join('');
+  el('offersList').innerHTML=list.map(o=>'<div onclick="openOffer(\''+safeAttr(o.id)+'\')" style="cursor:pointer;margin-bottom:12px;border-radius:14px;overflow:hidden;border:1px solid #eee">'+(o.image_url?'<img loading="lazy" decoding="async" src="'+safeAttr(o.image_url)+'" alt="'+safeAttr(o.name)+'" style="width:100%;display:block">':'<div style="background:#e60000;color:#fff;text-align:center;padding:30px 14px;font-weight:bold"><div style="font-size:26px">'+escapeHtml(o.name)+'</div><div style="font-size:17px;margin-top:8px">'+escapeHtml(offerLong(o))+'</div></div>')+(o.ends_at?'<div style="text-align:center;padding:8px;font-weight:bold;color:#e60000;font-size:13px">⏳ '+offerRemaining(o)+'</div>':'')+'</div>').join('');
   el('offersPopup').style.display='block';
-  try{sessionStorage.setItem('nile_offers_seen','1')}catch(_){}
+  try{sessionStorage.setItem('nile_offers_seen','1')}catch(_){logErr(_);}
 }
 function closeOffers(){el('offersPopup').style.display='none'}
 function activeFilterOffer(){return OFFERS.find(o=>String(o.id)===offerFilterId&&isOfferActiveNow(o))||null}
@@ -3286,6 +3294,76 @@ el('offerScopeProducts').addEventListener('change',e=>{
   });
   new MutationObserver(sync).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['style','class']});
 })();
+
+
+// ===== الصور: تحقق وضغط يحافظ على النسب والشفافية =====
+const IMG_TYPES=['image/jpeg','image/png','image/webp','image/gif'],IMG_MAX_IN=15*1024*1024,IMG_MAX_OUT=5*1024*1024;
+function imageFileError(f){
+  if(!IMG_TYPES.includes(f.type))return 'نوع الصورة غير مدعوم. استعمل JPG أو PNG أو WebP أو GIF.';
+  if(!f.size)return 'ملف الصورة فارغ.';
+  if(f.size>IMG_MAX_IN)return 'الصورة كبيرة جدا (الحد الأقصى 15 ميغابايت).';
+  return '';
+}
+document.addEventListener('change',e=>{
+  const i=e.target;if(!i||i.type!=='file'||!String(i.accept).includes('image'))return;
+  const f=i.files&&i.files[0],err=f&&imageFileError(f);
+  if(err){i.value='';e.stopImmediatePropagation();e.stopPropagation();alert(err)}
+},true);
+
+// ===== حالات التحميل/النجاح ومنع تكرار الضغط =====
+let nilePending=0,nileWrites=0,nileFails=0,nileToastTimer=0;
+function nileToast(msg,ms){
+  let b=el('nileToast');
+  if(!b){b=document.createElement('div');b.id='nileToast';b.setAttribute('role','status');b.style.cssText='position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;background:#000;color:#fff;border:1px solid #d4af37;border-radius:20px;padding:8px 16px;font-size:13px;font-weight:bold;pointer-events:none;white-space:nowrap';document.body.appendChild(b)}
+  clearTimeout(nileToastTimer);b.textContent=msg;b.style.display=msg?'block':'none';
+  if(ms)nileToastTimer=setTimeout(()=>{b.style.display='none'},ms);
+}
+async function nileTrack(job){
+  nilePending++;nileToast('⏳ جاري التنفيذ...');
+  try{const r=await job();nileWrites++;return r}
+  catch(e){nileFails++;throw e}
+  finally{if(!--nilePending)nileToast('')}
+}
+const _sbReq=sbReq;
+sbReq=async function(path,opts={}){
+  const method=(opts.method||'GET').toUpperCase(),read=method==='GET'||/^rpc\/(quote_order|track_order)/.test(path);
+  const mustMatch=(method==='PATCH'||method==='DELETE')&&!path.startsWith('profiles');
+  const run=async()=>{
+    const o=mustMatch?{...opts,headers:{...(opts.headers||{}),Prefer:'return=representation'}}:opts;
+    const r=await _sbReq(path,o);
+    if(mustMatch&&(!Array.isArray(r)||!r.length))throw new Error('NO_ROWS');
+    return r;
+  };
+  try{return read?await run():await nileTrack(run)}
+  catch(e){logErr(e,method+' '+path.split('?')[0]);throw e}
+};
+const _upload=uploadToBucket;
+uploadToBucket=async function(file,prefix){
+  if(!file)return '';
+  const bad=imageFileError(file);if(bad)throw new Error(bad);
+  const out=await compressImageFile(file);
+  if(out.size>IMG_MAX_OUT)throw new Error('الصورة أكبر من 5 ميغابايت حتى بعد الضغط.');
+  try{return await nileTrack(()=>_upload(out,prefix))}catch(e){logErr(e,'upload');throw e}
+};
+const nileBusy=new Set();
+['saveEditProduct','addProduct','saveOffer','toggleOfferActive','deleteOffer','saveStaffUser','deleteStaffUser','approveComment','deleteComment','setItemStatus','replyToCustomer','deleteOrder','removeProductById','adjustQtyById','submitAdminPass'].forEach(name=>{
+  const fn=window[name];if(typeof fn!=='function')return;
+  window[name]=async function(...args){
+    const key=name+args.filter(a=>typeof a!=='object').join('|');
+    if(nileBusy.has(key))return;
+    nileBusy.add(key);
+    const btn=window.event&&window.event.target&&window.event.target.closest&&window.event.target.closest('button');
+    if(btn){btn.disabled=true;btn.setAttribute('aria-busy','true')}
+    const w=nileWrites,f=nileFails;
+    try{
+      const r=await fn.apply(this,args);
+      if(nileWrites>w&&nileFails===f)nileToast('✅ تم بنجاح',2500);
+      return r;
+    }catch(e){logErr(e,name);alert(sbErrMsg(e))}
+    finally{nileBusy.delete(key);if(btn){btn.disabled=false;btn.removeAttribute('aria-busy')}}
+  };
+});
+window.addEventListener('unhandledrejection',e=>logErr(e.reason,'unhandled'));
 
 // Initial load
 loadOffers();
