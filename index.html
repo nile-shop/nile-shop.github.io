@@ -172,6 +172,30 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 .promo-status-active{background:#e8f9ee;color:#0b5d2a;border:1px solid #25D366}
 .promo-status-scheduled{background:#fff8db;color:#7a5600;border:1px solid #e0b400}
 .promo-status-expired{background:#ffeaea;color:#990000;border:1px solid #e60000}
+
+/* === OFFERS SYSTEM STYLES === */
+.offer-card{border:1px solid #d4af37;border-radius:12px;padding:10px;margin-bottom:8px;background:#fff;display:flex;flex-direction:column;gap:6px}
+.offer-card.inactive{opacity:.72;background:#f5f5f5;border-color:#ccc}
+.offer-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.offer-kind-badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:bold;background:#000;color:#d4af37}
+.offer-code-badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:bold;background:#fff0f0;color:#e60000;border:1px dashed #e60000}
+.offer-scope-grid{display:flex;flex-wrap:wrap;gap:5px;max-height:130px;overflow:auto;padding:6px;background:#fff;border:1px solid #ddd;border-radius:8px;margin-bottom:6px}
+.offer-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:bold;background:#f7f7f7;border:1px solid #ccc;border-radius:14px;padding:4px 8px;cursor:pointer;user-select:none}
+.offer-chip input{width:auto!important;margin:0!important;padding:0!important}
+.offer-chip.checked{background:#000;color:#d4af37;border-color:#d4af37}
+.offer-field-group{display:none}
+.offer-field-group.show{display:block}
+.promo-code-box{margin:10px 0;padding:10px;background:#fafafa;border:1px dashed #d4af37;border-radius:10px}
+.promo-code-row{display:flex;gap:6px}
+.promo-code-row input{flex:1;margin:0!important;padding:10px!important;border:1px solid #ccc;border-radius:8px;font-size:13px;text-transform:uppercase}
+.promo-code-row button{width:auto!important;margin:0!important;padding:10px 14px!important;background:#000!important;color:#d4af37!important;border:1px solid #d4af37!important;border-radius:8px;font-weight:bold;font-size:12px;cursor:pointer;white-space:nowrap}
+.quote-summary-box{background:#fffbe6;border:1px solid #d4af37;border-radius:10px;padding:10px;margin-top:8px;font-size:12px;line-height:1.55}
+.quote-summary-box .q-row{display:flex;justify-content:space-between;gap:8px;margin-bottom:3px}
+.quote-summary-box .q-free{color:#0b5d2a;font-weight:bold}
+.quote-summary-box .q-gift{color:#7a3e00;font-weight:bold}
+.quote-summary-box .q-total{border-top:1px dashed #d4af37;margin-top:4px;padding-top:4px;font-size:14px;font-weight:bold;color:#e60000}
+.offer-badge-inline{display:inline-block;background:#e60000;color:#fff;font-size:10px;padding:2px 6px;border-radius:10px;font-weight:bold;margin-top:2px}
+
 </style>
 </head>
 <body>
@@ -185,6 +209,10 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
   </div>
 </div>
 
+<div id="offersPopup" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:240;padding:14px;overflow:auto">
+<div style="max-width:460px;margin:auto;background:#fff;border-radius:16px;padding:12px">
+<button type="button" onclick="closeOffers()" style="width:100%;padding:14px;font-size:18px;font-weight:bold;background:#000;color:#fff;border:0;border-radius:10px;position:sticky;top:0;margin-bottom:12px">✕ إغلاق</button>
+<div id="offersList"></div></div></div>
 <div class="welcome-modal" id="welcomeModal" onclick="if(event.target==this)closeWelcomeModal()">
   <div class="welcome-box">
     <button class="welcome-close" onclick="closeWelcomeModal()" aria-label="إغلاق">✕</button>
@@ -288,7 +316,8 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
     <h2 id="t-prod">تشكيلتنا الجديدة | Nouvelle Collection</h2>
   </div>
 
-  <div class="grid" id="grid"></div>
+  <div id="offerBar" style="display:none;text-align:center;font-weight:bold;padding:8px;color:#e60000"></div>
+<div class="grid" id="grid"></div>
 
   <div class="reviews-box" id="reviewsSection">
     <h3>آراء عملائنا — Avis Clients</h3>
@@ -452,6 +481,126 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
   </div>
 
   
+
+  <div id="adminOffersSection" style="display:none">
+    <div class="admin-acc-header" data-acc="offers" onclick="toggleAdminSection('offers')"><span>🏷️ العروض والتخفيضات | Offres</span><span id="acc-arrow-offers">▸</span></div>
+    <div class="admin-acc-body" id="acc-offers">
+      <div class="admin-form" style="background:#fafafa;padding:12px;border-radius:12px;border:1px solid #d4af37;margin-bottom:10px">
+        <input type="hidden" id="offerEditId" value="">
+        <h4 id="offerFormTitle" style="margin-bottom:8px;color:#000;font-size:14px">➕ إنشاء عرض جديد</h4>
+
+        <label>اسم العرض *</label>
+        <input id="offerName" placeholder="مثال: تخفيض 20% على القمصان">
+
+        <label>نوع العرض (kind) *</label>
+        <select id="offerKind" onchange="updateOfferFormFields()">
+          <option value="percent">نسبة مئوية على كل قطعة (percent)</option>
+          <option value="fixed_off">مبلغ ثابت يُخصم من كل قطعة (fixed_off)</option>
+          <option value="buy_get">اشتر X واحصل على Y مجاناً (buy_get)</option>
+          <option value="nth_percent">القطعة الإضافية بتخفيض % (nth_percent)</option>
+          <option value="bundle_price">باقة: X قطع بسعر إجمالي (bundle_price)</option>
+          <option value="order_discount">تخفيض على مجموع القطع المطابقة (order_discount)</option>
+          <option value="gift">هدية مجانية عند شراء X قطع (gift)</option>
+          <option value="free_delivery">توصيل مجاني (free_delivery)</option>
+        </select>
+
+        <div id="fg-percent" class="offer-field-group">
+          <label>نسبة التخفيض % (percent)</label>
+          <input id="offerPercent" type="number" min="0" max="100" step="any" placeholder="مثال: 20">
+        </div>
+
+        <div id="fg-amount" class="offer-field-group">
+          <label id="lbl-offerAmount">المبلغ بالدرهم (amount)</label>
+          <input id="offerAmount" type="number" min="0" step="any" placeholder="مثال: 30">
+        </div>
+
+        <div id="fg-buy-qty" class="offer-field-group">
+          <label id="lbl-offerBuyQty">عدد القطع المطلوبة للشراء (buy_qty)</label>
+          <input id="offerBuyQty" type="number" min="1" step="1" placeholder="مثال: 2">
+        </div>
+
+        <div id="fg-get-qty" class="offer-field-group">
+          <label id="lbl-offerGetQty">عدد القطع المجانية / الهدية (get_qty)</label>
+          <input id="offerGetQty" type="number" min="1" step="1" placeholder="مثال: 1">
+        </div>
+
+        <div id="fg-gift" class="offer-field-group">
+          <label>منتج الهدية (gift_product_id)</label>
+          <select id="offerGiftProduct" onchange="populateOfferGiftSizes()"></select>
+          <label>مقاس الهدية (gift_size)</label>
+          <select id="offerGiftSize"></select>
+        </div>
+
+        <label>الحد الأدنى لمجموع السلة بالدرهم (min_total - اختياري)</label>
+        <input id="offerMinTotal" type="number" min="0" step="any" placeholder="اختياري">
+
+        <label>كود التخفيض (code - اختياري، اتركه فارغاً ليكون العرض ظاهراً تلقائياً)</label>
+        <input id="offerCode" placeholder="مثال: NILE20" style="text-transform:uppercase">
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div>
+            <label>أقصى عدد استخدامات (max_uses)</label>
+            <input id="offerMaxUses" type="number" min="1" step="1" placeholder="اختياري">
+          </div>
+          <div>
+            <label>الأولوية (priority - الأعلى أولاً)</label>
+            <input id="offerPriority" type="number" step="1" value="10">
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <div>
+            <label>تاريخ البداية (starts_at)</label>
+            <input id="offerStartsAt" type="datetime-local">
+          </div>
+          <div>
+            <label>تاريخ النهاية (ends_at)</label>
+            <input id="offerEndsAt" type="datetime-local">
+          </div>
+        </div>
+
+        <label>صورة العرض (اختياري)</label>
+        <input id="offerImage" type="file" accept="image/*">
+        <div class="perm-grid" style="margin:8px 0">
+          <label class="perm-label"><input type="checkbox" id="offerShowPopup" checked> يظهر في النافذة</label>
+          <label class="perm-label"><input type="checkbox" id="offerActive" checked> مفعل (active)</label>
+          <label class="perm-label"><input type="checkbox" id="offerOncePerCustomer"> مرة واحدة للزبون</label>
+          <label class="perm-label"><input type="checkbox" id="offerStackable"> يقبل الدمج (stackable)</label>
+          <label class="perm-label"><input type="checkbox" id="offerWithProdDiscount"> مع تخفيض المنتج</label>
+        </div>
+
+        <div style="background:#fff;border:1px solid #d4af37;border-radius:10px;padding:10px;margin:8px 0">
+          <label style="display:flex;align-items:center;gap:6px;margin:0 0 6px;font-size:13px">
+            <input type="checkbox" id="offerTargetAll" checked onchange="toggleOfferScopeArea()" style="width:auto;margin:0">
+            تطبيق العرض على جميع المنتجات (target_all)
+          </label>
+          <div id="offerScopeWrap" style="display:none">
+            <label>الأقسام (categories):</label>
+            <div id="offerScopeCats" class="offer-scope-grid"></div>
+            <label>الفئات الفرعية (sub_cats):</label>
+            <div id="offerScopeSubCats" class="offer-scope-grid"></div>
+            <label>المنتجات (product_ids):</label>
+            <input id="offerProdFilter" placeholder="🔍 تصفية المنتجات..." oninput="renderOfferScopeProducts()" style="padding:7px;font-size:12px;margin-bottom:4px">
+            <div id="offerScopeProducts" class="offer-scope-grid"></div>
+            <label>المقاسات (sizes):</label>
+            <div id="offerScopeSizes" class="offer-scope-grid"></div>
+            <label>الوسوم (tags - افصل بفاصلة إن وُجدت):</label>
+            <input id="offerTags" placeholder="اختياري: summer, new">
+          </div>
+          <label style="margin-top:6px">استثناء منتجات محددة (excluded_ids - اختياري):</label>
+          <div id="offerScopeExcluded" class="offer-scope-grid"></div>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <button type="button" id="saveOfferBtn" onclick="saveOffer()" style="flex:1;padding:12px;background:#000;color:#d4af37;border:2px solid #d4af37;border-radius:10px;font-weight:bold;cursor:pointer">💾 حفظ العرض</button>
+          <button type="button" onclick="resetOfferForm()" style="padding:12px;background:#eee;color:#000;border:none;border-radius:10px;font-weight:bold;cursor:pointer">تفريغ</button>
+        </div>
+      </div>
+
+      <div id="offersAdminList"></div>
+    </div>
+  </div>
+
   <div id="adminStage2TestsSection" style="display:none">
     <div class="admin-acc-header" data-acc="tests" onclick="toggleAdminSection('tests')"><span>🧪 اختبارات المرحلة الثانية</span><span id="acc-arrow-tests">▸</span></div>
     <div class="admin-acc-body" id="acc-tests">
@@ -599,6 +748,16 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
   <div class="box">
     <h2>🛒 Panier</h2>
     <div id="cartList" style="margin-top:10px"></div>
+    <div class="promo-code-box">
+      <label style="font-size:12px;font-weight:bold;display:block;margin-bottom:4px;color:#111">🎟️ كود التخفيض / Code promo</label>
+      <div class="promo-code-row">
+        <input id="cartPromoInput" placeholder="Entrez le code..." autocomplete="off" onkeydown="if(event.key==='Enter')applyPromoCode()">
+        <button type="button" onclick="applyPromoCode()">تطبيق / OK</button>
+        <button type="button" id="clearPromoBtn" onclick="clearPromoCode()" style="display:none;background:#e60000!important;color:#fff!important;border-color:#e60000!important">✕</button>
+      </div>
+      <div id="cartPromoMsg" style="font-size:11px;font-weight:bold;margin-top:5px"></div>
+    </div>
+    <div id="cartQuoteSummary" class="quote-summary-box" style="display:none"></div>
     <p id="cartDetailTotal" style="font-weight:bold;margin-top:10px"></p>
     <p id="deliveryFeeLine" style="font-size:13px;margin-top:4px"></p>
     <div class="checkout" style="margin-top:12px;border-top:2px solid #d4af37;padding-top:10px">
@@ -750,7 +909,7 @@ function setSyncErrorBanner(msg){
   }
 }
 
-function closeWelcomeModal(){el('welcomeModal').style.display='none';try{sessionStorage.setItem('nile_welcome_seen','1')}catch(_){}}
+function closeWelcomeModal(){el('welcomeModal').style.display='none';setTimeout(maybeShowOffers,50);try{sessionStorage.setItem('nile_welcome_seen','1')}catch(_){}}
 function showWelcomeIfNeeded(){try{if(sessionStorage.getItem('nile_welcome_seen')==='1')return}catch(_){}if(window.location.hash!=='#admin')el('welcomeModal').style.display='flex'}
 
 function sizesFor(n,cat,customSize){
@@ -919,7 +1078,8 @@ function mapRowToProduct(r){
     discountPct:Number(r.discount_pct||0),
     discountStart:r.discount_start||'',
     discountEnd:r.discount_end||'',
-    sizeStock:ss
+    sizeStock:ss,
+    tags:Array.isArray(r.tags)?r.tags:[]
   };
 }
 
@@ -931,6 +1091,7 @@ try{let saved=JSON.parse(localStorage.getItem('nile_cart')||'null');if(saved){co
 function saveCart(){try{localStorage.setItem('nile_cart',JSON.stringify({items,cartIdx}))}catch(e){}}
 
 let cartShownTotal=0;
+var offerFilterId='';
 function syncCartPrices(){
   cartIdx.forEach(ci=>{const p=findProductById(ci.productId);if(p&&Number(p.price)>0)ci.price=getDiscountInfo(p).newPrice});
   t=cartIdx.reduce((s,o)=>s+o.price,0);saveCart();upd();
@@ -1067,7 +1228,7 @@ async function unlockAdminUI(user){
   }
   adminUnlocked=true;currentAdminUser=roleInfo;
   closeAuthModal();el('shopWrap').classList.add('hidden');el('adminBox').style.display='block';
-  applyAdminPermissionsUI();renderStock();renderConfirm();renderAdminComments();
+  applyAdminPermissionsUI();renderStock();renderConfirm();renderAdminComments();loadOffers();
   if(currentAdminUser.role==='owner')loadStaffUsers();
   updateAdminStats();loadSupabaseData();window.scrollTo(0,0);updateAdminScrollTopBtn();
 }
@@ -1089,6 +1250,7 @@ async function checkAuthSession(){
       if(!roleInfo){adminUnlocked=false;currentAdminUser=null;el('adminBox').style.display='none';el('shopWrap').classList.remove('hidden');return}
       adminUnlocked=true;currentAdminUser=roleInfo;
       if(window.location.hash==='#admin'){
+        loadOffers();
         el('shopWrap').classList.add('hidden');el('adminBox').style.display='block';
         applyAdminPermissionsUI();renderStock();renderConfirm();renderAdminComments();
         if(currentAdminUser.role==='owner')loadStaffUsers();
@@ -1446,6 +1608,8 @@ function render(){
       if(p.show===false)return;
       const qty=getEffectiveQty(p);
       let name=displayName(p),hay=(p.name+' '+p.cat+' '+(p.nameAr||'')+' '+(p.customColor||'')+' '+(p.brand||'')).toLowerCase();
+      const of=activeFilterOffer();if(of&&!offerScope(of,p))return;
+      if(!of){
       if(!matchesCategory(p,currentCat)||!matchesSubCategory(p,currentSubCat))return;
       if(currentQ&&!hay.includes(currentQ))return;
       if(filterTaille!='Toutes'){
@@ -1460,9 +1624,11 @@ function render(){
       }
       if(filterCouleur!='Toutes'){let col=filterCouleur.toLowerCase(),ok=hay.includes(col)||(p.customColor&&p.customColor.toLowerCase()===col);if(col=='gris'&&hay.includes('grey'))ok=true;if(col=='blanc'&&hay.includes('blanche'))ok=true;if(!ok)return}
       if(!matchesBrand(p,filterMarque))return;
+      }
+
 
       const disc=getDiscountInfo(p);
-      let d=document.createElement('div');d.className='card';
+      let d=document.createElement('div');d.className='card';d.dataset.pid=p.id;
       let isFav=favs.has(String(p.id));
       let badgeHtml=disc.active?'<span class="badge discount-badge">-'+disc.pct+'%</span>':'<span class="badge">'+escapeHtml(T[currentLang].badge)+'</span>';
       let priceHtml=disc.active
@@ -1508,7 +1674,8 @@ function openDetailById(id){
   }
   const addBtn=el('detailAdd');
   if(totalAvail<=0){addBtn.disabled=true;addBtn.innerText=T[currentLang].sold;el('d-sizeMsg').innerText=T[currentLang].sold}else{addBtn.disabled=false;addBtn.innerText=T[currentLang].detailAdd;el('d-sizeMsg').innerText=''}
-  el('d-selected').innerText='';el('detail').style.display='block';
+  el('d-selected').innerText='';const po=offerOf(p);if(po)el('d-price').insertAdjacentHTML('beforeend',' <span style="display:inline-block;background:#e60000;color:#fff;font-size:18px;padding:5px 12px;border-radius:12px">'+escapeHtml(offerShort(po))+'</span>');
+  el('detail').style.display='block';
 }
 function selectSize(s,e){if(e&&e.classList.contains('disabled'))return;const p=findProductById(curId);if(p&&getAvailableForSize(p,s)<=0){el('d-sizeMsg').innerText='هذا المقاس غير متوفر حالياً';return}curSize=s;el('d-sizeMsg').innerText='';document.querySelectorAll('.size-btn').forEach(b=>b.classList.remove('active'));e.classList.add('active');el('d-selected').innerText=T[currentLang].chosen+curColor+' / '+curSize}
 function selectColor(col,e){curColor=col;document.querySelectorAll('.color-btn').forEach(b=>b.classList.remove('active'));e.classList.add('active');el('d-selected').innerText=T[currentLang].chosen+col+' / '+curSize}
@@ -2372,6 +2539,756 @@ applyAdminPermissionsUI=function(){
   const tSec=el('adminStage2TestsSection');
   if(tSec)tSec.style.display=(currentAdminUser&&currentAdminUser.role==='owner')?'block':'none';
 };
+
+
+// ================= OFFERS & SERVER QUOTE_ORDER SYSTEM =================
+let OFFERS=[];
+let activePromoCode='';
+let lastQuote=null;
+let quoteRequestSeq=0;
+let quoteErrorMsg='';
+let isQuoting=false;
+
+const OFFER_KIND_LABELS={
+  percent:'نسبة % على كل قطعة',
+  fixed_off:'خصم مبلغ ثابت / قطعة',
+  buy_get:'اشتر X واحصل على Y مجاناً',
+  nth_percent:'القطعة الإضافية بتخفيض %',
+  bundle_price:'سعر باقة (bundle)',
+  order_discount:'تخفيض على مجموع المطابق',
+  gift:'هدية مجانية',
+  free_delivery:'توصيل مجاني'
+};
+
+function isOfferActiveNow(o){
+  if(!o||o.active===false)return false;
+  const now=Date.now();
+  if(o.starts_at){const s=new Date(o.starts_at).getTime();if(!Number.isNaN(s)&&now<s)return false}
+  if(o.ends_at){const e=new Date(o.ends_at).getTime();if(!Number.isNaN(e)&&now>=e)return false}
+  return true;
+}
+
+function getAllSiteCategories(){
+  return ['Garcon','Fille','Bebe','Jouets','Sacs','Chaussures','Chaussettes','Accessoires'];
+}
+function getAllSiteSubCats(){
+  const s=new Set();
+  Object.values(SUBCATS).forEach(arr=>(arr||[]).forEach(x=>{if(x&&x.val&&x.val!=='all')s.add(x.val)}));
+  PRODUCTS.forEach(p=>{if(p.subCat)s.add(String(p.subCat).trim())});
+  return [...s].sort();
+}
+function getAllSiteSizes(){
+  const s=new Set(['1-3 Mois','3-6 Mois','6-9 Mois','9-12 Mois','12-18 Mois','18-24 Mois','2-3 Ans','3-4 Ans','4-5 Ans','5-6 Ans','6-7 Ans','7-8 Ans','8-9 Ans','9-10 Ans','11-12 Ans','13-14 Ans','18-27','28-35','35-40','40-42']);
+  PRODUCTS.forEach(p=>{
+    if(p.customSize)s.add(String(p.customSize).trim());
+    if(p.sizeStock&&typeof p.sizeStock==='object')Object.keys(p.sizeStock).forEach(k=>{if(k)s.add(k)});
+  });
+  return [...s];
+}
+
+function offerMatchesProduct(o,p){
+  if(!o||!p)return false;
+  if(o.code&&String(o.code).trim())return false; // Only visible offers (no promo code)
+  if(!isOfferActiveNow(o))return false;
+  if(o.kind!=='percent'&&o.kind!=='fixed_off')return false;
+  const pid=String(p.id);
+  const excl=Array.isArray(o.excluded_ids)?o.excluded_ids.map(String):[];
+  if(excl.includes(pid))return false;
+  if(o.target_all)return true;
+  const cats=Array.isArray(o.categories)?o.categories.map(x=>String(x).toLowerCase()):[];
+  const subs=Array.isArray(o.sub_cats)?o.sub_cats.map(x=>String(x).toLowerCase()):[];
+  const pids=Array.isArray(o.product_ids)?o.product_ids.map(String):[];
+  const sizes=Array.isArray(o.sizes)?o.sizes.map(String):[];
+  if(cats.length&&!cats.includes(String(p.cat||'').toLowerCase()))return false;
+  if(subs.length&&!subs.includes(String(p.subCat||'').toLowerCase()))return false;
+  if(pids.length&&!pids.includes(pid))return false;
+  if(sizes.length){
+    const pSizes=sizesFor(p.name,p.cat,p.customSize);
+    if(!sizes.some(sz=>pSizes.includes(sz)))return false;
+  }
+  return true;
+}
+
+function getVisibleProductOffer(p){
+  if(!p||!OFFERS.length)return null;
+  const matching=OFFERS.filter(o=>offerMatchesProduct(o,p));
+  if(!matching.length)return null;
+  matching.sort((a,b)=>(Number(b.priority)||0)-(Number(a.priority)||0));
+  const best=matching[0];
+  const baseDisc=getDiscountInfo(p);
+  if(baseDisc.active&&best.with_product_discount===false)return null;
+  const startPrice=baseDisc.active?baseDisc.newPrice:Number(p.price||0);
+  if(!(startPrice>0))return null;
+  let newPrice=startPrice;
+  let badge='';
+  if(best.kind==='percent'){
+    const pct=Number(best.percent)||0;
+    if(!(pct>0))return null;
+    newPrice=Math.max(0,Math.round(startPrice*(1-pct/100)));
+    badge='-'+pct+'%';
+  }else if(best.kind==='fixed_off'){
+    const amt=Number(best.amount)||0;
+    if(!(amt>0))return null;
+    newPrice=Math.max(0,Math.round(startPrice-amt));
+    badge='-'+amt+' DH';
+  }
+  return{offer:best,oldPrice:Number(p.price||0),newPrice,badge,endTs:best.ends_at?new Date(best.ends_at).getTime():0};
+}
+
+// --- Load Offers from Supabase ---
+async function loadOffers(){
+  try{
+    const rows=await sbReq("offers?select=*&order=id.desc");
+    if(Array.isArray(rows)){
+      OFFERS=rows.map(o=>({...o,get_qty:o.free_qty,active:o.is_active}));offersLoaded=true;
+      render();upd();maybeShowOffers();
+      if(adminUnlocked)renderOffersAdminList();
+    }
+  }catch(_){}
+}
+
+// --- Admin Offers UI ---
+function updateOfferFormFields(){
+  const kind=(el('offerKind')&&el('offerKind').value)||'percent';
+  const show=(id,cond)=>{const e=el(id);if(e)e.classList.toggle('show',Boolean(cond))};
+  show('fg-percent',kind==='percent'||kind==='nth_percent'||kind==='order_discount');
+  show('fg-amount',kind==='fixed_off'||kind==='bundle_price'||kind==='order_discount');
+  show('fg-buy-qty',kind==='buy_get'||kind==='nth_percent'||kind==='bundle_price'||kind==='gift');
+  show('fg-get-qty',kind==='buy_get'||kind==='gift');
+  show('fg-gift',kind==='gift');
+  const lblAmt=el('lbl-offerAmount');
+  if(lblAmt){
+    if(kind==='bundle_price')lblAmt.textContent='سعر الباقة الإجمالي بالدرهم (amount)';
+    else if(kind==='fixed_off')lblAmt.textContent='مبلغ التخفيض لكل قطعة بالدرهم (amount)';
+    else lblAmt.textContent='مبلغ التخفيض على مجموع المطابق (amount - أو استعمل percent)';
+  }
+  const lblBuy=el('lbl-offerBuyQty');
+  if(lblBuy){
+    if(kind==='nth_percent')lblBuy.textContent='عدد القطع المدفوعة قبل المخفضة (buy_qty، مثال: 1 تعني الثانية مخفضة)';
+    else if(kind==='bundle_price')lblBuy.textContent='عدد القطع في الباقة (buy_qty)';
+    else lblBuy.textContent='عدد القطع المطلوبة للشراء (buy_qty)';
+  }
+  const lblGet=el('lbl-offerGetQty');
+  if(lblGet){
+    lblGet.textContent=kind==='gift'?'عدد قطع الهدية (get_qty)':'عدد القطع المجانية (get_qty)';
+  }
+  if(kind==='gift')populateOfferGiftProducts();
+}
+
+function toggleOfferScopeArea(){
+  const wrap=el('offerScopeWrap');
+  const allChk=el('offerTargetAll');
+  if(wrap&&allChk)wrap.style.display=allChk.checked?'none':'block';
+}
+
+function getCheckedValues(containerId){
+  const box=el(containerId);if(!box)return [];
+  return [...box.querySelectorAll('input[type="checkbox"]:checked')].map(i=>i.value);
+}
+
+function renderChipCheckboxes(containerId,items,selectedSet,namePrefix){
+  const box=el(containerId);if(!box)return;
+  const sel=selectedSet||new Set();
+  box.innerHTML=items.map(it=>{
+    const val=typeof it==='string'?it:String(it.val);
+    const lbl=typeof it==='string'?it:String(it.label);
+    const checked=sel.has(val);
+    return '<label class="offer-chip'+(checked?' checked':'')+'"><input type="checkbox" value="'+safeAttr(val)+'" '+(checked?'checked':'')+' onchange="this.parentElement.classList.toggle(\'checked\',this.checked)">'+escapeHtml(lbl)+'</label>';
+  }).join('')||'<span style="font-size:11px;color:#666">لا توجد خيارات</span>';
+}
+
+let _offerSelProdIds=new Set(), _offerSelExclIds=new Set();
+function renderOfferScopePickers(cats,subs,pids,sizes,excls){
+  renderChipCheckboxes('offerScopeCats',getAllSiteCategories(),new Set(cats||[]));
+  renderChipCheckboxes('offerScopeSubCats',getAllSiteSubCats(),new Set(subs||[]));
+  renderChipCheckboxes('offerScopeSizes',getAllSiteSizes(),new Set(sizes||[]));
+  _offerSelProdIds=new Set((pids||[]).map(String));
+  _offerSelExclIds=new Set((excls||[]).map(String));
+  renderOfferScopeProducts();
+  renderOfferScopeExcluded();
+}
+function renderOfferScopeProducts(){
+  const q=((el('offerProdFilter')&&el('offerProdFilter').value)||'').toLowerCase().trim();
+  const list=PRODUCTS.filter(p=>!q||(String(p.name||'')+' '+String(p.id||'')).toLowerCase().includes(q)).slice(0,80);
+  const box=el('offerScopeProducts');if(!box)return;
+  box.innerHTML=list.map(p=>{
+    const pid=String(p.id),chk=_offerSelProdIds.has(pid);
+    return '<label class="offer-chip'+(chk?' checked':'')+'"><input type="checkbox" value="'+safeAttr(pid)+'" '+(chk?'checked':'')+' onchange="if(this.checked)_offerSelProdIds.add(this.value);else _offerSelProdIds.delete(this.value);this.parentElement.classList.toggle(\'checked\',this.checked)">'+escapeHtml(p.name)+' (#'+escapeHtml(pid)+')</label>';
+  }).join('')||'<span style="font-size:11px;color:#666">لا توجد منتجات</span>';
+}
+function renderOfferScopeExcluded(){
+  const box=el('offerScopeExcluded');if(!box)return;
+  const list=PRODUCTS.slice(0,80);
+  box.innerHTML=list.map(p=>{
+    const pid=String(p.id),chk=_offerSelExclIds.has(pid);
+    return '<label class="offer-chip'+(chk?' checked':'')+'"><input type="checkbox" value="'+safeAttr(pid)+'" '+(chk?'checked':'')+' onchange="if(this.checked)_offerSelExclIds.add(this.value);else _offerSelExclIds.delete(this.value);this.parentElement.classList.toggle(\'checked\',this.checked)">'+escapeHtml(p.name)+' (#'+escapeHtml(pid)+')</label>';
+  }).join('')||'<span style="font-size:11px;color:#666">لا توجد منتجات</span>';
+}
+
+function populateOfferGiftProducts(selectedPid,selectedSize){
+  const sel=el('offerGiftProduct');if(!sel)return;
+  sel.innerHTML='<option value="">-- اختر منتج الهدية --</option>'+PRODUCTS.map(p=>'<option value="'+safeAttr(p.id)+'">'+escapeHtml(p.name)+' (#'+escapeHtml(p.id)+')</option>').join('');
+  if(selectedPid)sel.value=String(selectedPid);
+  populateOfferGiftSizes(selectedSize);
+}
+function populateOfferGiftSizes(selectedSize){
+  const pSel=el('offerGiftProduct'),sSel=el('offerGiftSize');if(!sSel)return;
+  const pid=pSel?pSel.value:'';
+  const p=findProductById(pid);
+  const sizes=p?sizesFor(p.name,p.cat,p.customSize):[];
+  sSel.innerHTML='<option value="">-- افتراضي / بدون مقاس --</option>'+sizes.map(sz=>'<option value="'+safeAttr(sz)+'">'+escapeHtml(sz)+'</option>').join('');
+  if(selectedSize){ensureSelectOption('offerGiftSize',selectedSize,selectedSize);sSel.value=String(selectedSize)}
+}
+
+function resetOfferForm(){
+  if(el('offerEditId'))el('offerEditId').value='';
+  if(el('offerFormTitle'))el('offerFormTitle').textContent='➕ إنشاء عرض جديد';
+  if(el('saveOfferBtn'))el('saveOfferBtn').textContent='💾 حفظ العرض';
+  if(el('offerName'))el('offerName').value='';
+  if(el('offerKind'))el('offerKind').value='percent';
+  if(el('offerPercent'))el('offerPercent').value='';
+  if(el('offerAmount'))el('offerAmount').value='';
+  if(el('offerBuyQty'))el('offerBuyQty').value='';
+  if(el('offerGetQty'))el('offerGetQty').value='';
+  if(el('offerMinTotal'))el('offerMinTotal').value='';
+  if(el('offerCode'))el('offerCode').value='';
+  if(el('offerMaxUses'))el('offerMaxUses').value='';
+  if(el('offerPriority'))el('offerPriority').value='10';
+  const _now=new Date(), _plus30=new Date(Date.now()+30*24*60*60*1000);
+  const _fmtLocal=d=>{const p=n=>String(n).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`};
+  if(el('offerStartsAt'))el('offerStartsAt').value=_fmtLocal(_now);
+  if(el('offerEndsAt'))el('offerEndsAt').value=_fmtLocal(_plus30);
+  if(el('offerTags'))el('offerTags').value='';
+  if(el('offerActive'))el('offerActive').checked=true;
+  el('offerShowPopup').checked=true;el('offerImage').value='';
+  if(el('offerOncePerCustomer'))el('offerOncePerCustomer').checked=false;
+  if(el('offerStackable'))el('offerStackable').checked=false;
+  if(el('offerWithProdDiscount'))el('offerWithProdDiscount').checked=false;
+  if(el('offerTargetAll'))el('offerTargetAll').checked=true;
+  toggleOfferScopeArea();
+  renderOfferScopePickers([],[],[],[],[]);
+  populateOfferGiftProducts('','');
+  updateOfferFormFields();
+}
+
+function editOffer(id){
+  const o=OFFERS.find(x=>String(x.id)===String(id));if(!o)return;
+  el('offerEditId').value=String(o.id);
+  el('offerFormTitle').textContent='✏️ تعديل العرض #'+o.id;
+  el('saveOfferBtn').textContent='💾 حفظ تعديلات العرض';
+  el('offerName').value=o.name||'';
+  el('offerShowPopup').checked=o.show_popup!==false;el('offerImage').value='';
+  el('offerKind').value=o.kind||'percent';
+  el('offerPercent').value=o.percent??'';
+  el('offerAmount').value=o.amount??'';
+  el('offerBuyQty').value=o.buy_qty??'';
+  el('offerGetQty').value=o.get_qty??'';
+  el('offerMinTotal').value=o.min_total??'';
+  el('offerCode').value=o.code||'';
+  el('offerMaxUses').value=o.max_uses??'';
+  el('offerPriority').value=o.priority??10;
+  el('offerStartsAt').value=toLocalInputVal(o.starts_at||'');
+  el('offerEndsAt').value=toLocalInputVal(o.ends_at||'');
+  el('offerTags').value=Array.isArray(o.tags)?o.tags.join(', '):'';
+  el('offerActive').checked=o.active!==false;
+  el('offerOncePerCustomer').checked=Boolean(o.once_per_customer);
+  el('offerStackable').checked=Boolean(o.stackable);
+  el('offerWithProdDiscount').checked=Boolean(o.with_product_discount);
+  el('offerTargetAll').checked=Boolean(o.target_all);
+  toggleOfferScopeArea();
+  renderOfferScopePickers(o.categories||[],o.sub_cats||[],o.product_ids||[],o.sizes||[],o.excluded_ids||[]);
+  populateOfferGiftProducts(o.gift_product_id||'',o.gift_size||'');
+  updateOfferFormFields();
+  const body=el('acc-offers');if(body)body.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function numOrNull(id){
+  const v=String((el(id)&&el(id).value)||'').trim();
+  if(v==='')return null;
+  const n=Number(v);
+  return Number.isFinite(n)?n:null;
+}
+function intOrNull(id){
+  const n=numOrNull(id);
+  return n==null?null:Math.round(n);
+}
+
+async function saveOffer(){
+  if(!adminUnlocked||(!hasPerm('canManageDiscounts')&&currentAdminUser.role!=='owner'))return alert('ليست لديك صلاحية إدارة العروض');
+  const name=(el('offerName').value||'').trim();
+  const kind=el('offerKind').value;
+  if(!name)return alert('يرجى إدخال اسم العرض');
+  const _pctVal=numOrNull('offerPercent');
+  const _amtVal=numOrNull('offerAmount');
+  const _minTotVal=numOrNull('offerMinTotal');
+  if(kind==='order_discount'){
+    if(_minTotVal==null||!(_minTotVal>0))return alert('في عروض order_discount يجب تحديد الحد الأدنى لمجموع السلة (min_total) أكبر من صفر.');
+    const hasPct=_pctVal!=null&&_pctVal>0;
+    const hasAmt=_amtVal!=null&&_amtVal>0;
+    if(hasPct&&hasAmt)return alert('في عروض order_discount يُقبل percent أو amount فقط وليس الاثنين معاً.');
+    if(!hasPct&&!hasAmt)return alert('في عروض order_discount يجب تحديد نسبة التخفيض (percent) أو المبلغ (amount).');
+  }
+  const targetAll=Boolean(el('offerTargetAll').checked);
+  const tagsRaw=(el('offerTags').value||'').split(',').map(s=>s.trim()).filter(Boolean);
+  const codeRaw=(el('offerCode').value||'').trim().toUpperCase();
+  const payload={
+    name,
+    kind,
+    percent:(kind==='percent'||kind==='nth_percent'||kind==='order_discount')?numOrNull('offerPercent'):null,
+    amount:(kind==='fixed_off'||kind==='bundle_price'||kind==='order_discount')?numOrNull('offerAmount'):null,
+    buy_qty:(kind==='buy_get'||kind==='nth_percent'||kind==='bundle_price'||kind==='gift')?intOrNull('offerBuyQty'):null,
+    free_qty:(kind==='buy_get'||kind==='gift')?intOrNull('offerGetQty'):null,
+    min_total:numOrNull('offerMinTotal'),
+    gift_product_id:(kind==='gift'&&(el('offerGiftProduct').value||''))?String(el('offerGiftProduct').value):null,
+    gift_size:(kind==='gift'&&(el('offerGiftSize').value||''))?String(el('offerGiftSize').value):null,
+    code:codeRaw||null,
+    max_uses:intOrNull('offerMaxUses'),
+    once_per_customer:Boolean(el('offerOncePerCustomer').checked),
+    starts_at:toIsoOrNull(el('offerStartsAt').value),
+    ends_at:toIsoOrNull(el('offerEndsAt').value),
+    is_active:Boolean(el('offerActive').checked),
+    show_popup:Boolean(el('offerShowPopup').checked),
+    priority:intOrNull('offerPriority')??0,
+    with_product_discount:Boolean(el('offerWithProdDiscount').checked),
+    stackable:Boolean(el('offerStackable').checked),
+    target_all:targetAll,
+    categories:targetAll?[]:getCheckedValues('offerScopeCats'),
+    sub_cats:targetAll?[]:getCheckedValues('offerScopeSubCats'),
+    tags:targetAll?[]:tagsRaw,
+    product_ids:targetAll?[]:[..._offerSelProdIds],
+    sizes:targetAll?[]:getCheckedValues('offerScopeSizes'),
+    excluded_ids:[..._offerSelExclIds]
+  };
+  const editId=(el('offerEditId').value||'').trim();
+  if(isItemOffer(payload)){const clash=offerClash(payload);if(clash)return alert('بعض الموديلات موجودة أصلا في عرض «'+clash.name+'»، ولم يتم الحفظ.')}
+  try{
+    const file=el('offerImage').files[0];if(file)payload.image_url=await uploadToBucket(file,'offer');
+    const saved=await sbReq(editId?"offers?id=eq."+encodeURIComponent(editId):"offers",{method:editId?"PATCH":"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(payload)});
+    if(!saved||!saved.length)throw new Error('لا توجد صلاحية الحفظ');
+    resetOfferForm();
+    await loadOffers();
+    alert('تم حفظ العرض بنجاح ✅');
+  }catch(e){
+    alert('فشل حفظ العرض في Supabase: '+sbErrMsg(e));
+  }
+}
+
+async function toggleOfferActive(id,nextState){
+  if(!adminUnlocked||(!hasPerm('canManageDiscounts')&&currentAdminUser.role!=='owner'))return alert('ليست لديك صلاحية إدارة العروض');
+  try{
+    await sbReq("offers?id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({is_active:Boolean(nextState)})});
+    await loadOffers();
+  }catch(e){
+    alert('فشل تحديث حالة العرض: '+sbErrMsg(e));
+  }
+}
+
+async function deleteOffer(id){
+  if(!adminUnlocked||(!hasPerm('canManageDiscounts')&&currentAdminUser.role!=='owner'))return alert('ليست لديك صلاحية حذف العروض');
+  if(!confirm('هل تريد حذف هذا العرض نهائياً؟'))return;
+  try{
+    await sbReq("offers?id=eq."+encodeURIComponent(id),{method:"DELETE",headers:{"Prefer":"return=minimal"}});
+    await loadOffers();
+  }catch(e){
+    alert('فشل حذف العرض: '+sbErrMsg(e));
+  }
+}
+
+function renderOffersAdminList(){
+  const box=el('offersAdminList');if(!box)return;
+  if(!OFFERS.length){
+    box.innerHTML='<p style="font-size:12px;color:#666;text-align:center;padding:8px">لا توجد عروض مسجلة حالياً.</p>';
+    return;
+  }
+  box.innerHTML=OFFERS.map(o=>{
+    const active=Boolean(o.active);
+    const kindLbl=OFFER_KIND_LABELS[o.kind]||o.kind;
+    let details=[];
+    if(o.percent!=null)details.push(o.percent+'%');
+    if(o.amount!=null)details.push(o.amount+' DH');
+    if(o.buy_qty!=null)details.push('اشتر '+o.buy_qty);
+    if(o.get_qty!=null)details.push('خذ '+o.get_qty);
+    if(o.min_total!=null)details.push('الحد الأدنى '+o.min_total+' DH');
+    if(o.gift_product_id)details.push('هدية: #'+o.gift_product_id+(o.gift_size?' ('+o.gift_size+')':''));
+    const scopeTxt=o.target_all?'الكل':([
+      (o.categories||[]).length?'أقسام: '+o.categories.join(','):'',
+      (o.sub_cats||[]).length?'فئات: '+o.sub_cats.join(','):'',
+      (o.product_ids||[]).length?'منتجات: '+o.product_ids.length:'',
+      (o.sizes||[]).length?'مقاسات: '+o.sizes.join(','):''
+    ].filter(Boolean).join(' | ')||'نطاق مخصص');
+    return '<div class="offer-card'+(active?'':' inactive')+'">'
+      +'<div class="offer-card-top">'
+      +'<div><b style="font-size:13px">'+escapeHtml(o.name)+'</b><div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap">'
+      +'<span class="offer-kind-badge">'+escapeHtml(kindLbl)+'</span>'
+      +(o.code?'<span class="offer-code-badge">🔑 '+escapeHtml(o.code)+'</span>':'')
+      +'</div></div>'
+      +'<span class="promo-status-badge '+(active?'promo-status-active':'promo-status-expired')+'">'+(active?'مفعل':'متوقف')+'</span>'
+      +'</div>'
+      +'<div style="font-size:11px;color:#444">'+(details.length?escapeHtml(details.join(' • '))+' | ':'')+'النطاق: '+escapeHtml(scopeTxt)+' | أولوية: '+escapeHtml(o.priority??0)+'</div>'
+      +'<div style="display:flex;gap:6px">'
+      +'<button type="button" onclick="editOffer(\''+safeAttr(o.id)+'\')" style="flex:1;padding:7px;background:#d4af37;color:#000;border:none;border-radius:8px;font-weight:bold;font-size:11px;cursor:pointer">✏️ تعديل</button>'
+      +'<button type="button" onclick="toggleOfferActive(\''+safeAttr(o.id)+'\','+(!active)+')" style="flex:1;padding:7px;background:'+(active?'#eee':'#25D366')+';color:'+(active?'#000':'#fff')+';border:none;border-radius:8px;font-weight:bold;font-size:11px;cursor:pointer">'+(active?'⏸️ إيقاف':'▶️ تفعيل')+'</button>'
+      +'<button type="button" onclick="deleteOffer(\''+safeAttr(o.id)+'\')" style="padding:7px 10px;background:#e60000;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:11px;cursor:pointer">🗑️</button>'
+      +'</div></div>';
+  }).join('');
+}
+
+// --- Server quote_order integration ---
+function buildQuoteLines(){
+  return items.map((label,ix)=>{
+    const ci=cartIdx[ix]||{};
+    return{
+      productId:ci.productId!=null?String(ci.productId):'',
+      label:String(label||''),
+      size:String(ci.size||''),
+      qty:1
+    };
+  });
+}
+
+async function fetchServerQuote(){
+  const mySeq=++quoteRequestSeq;
+  if(!items.length){
+    lastQuote=null;quoteErrorMsg='';renderQuoteSummaryUI();return null;
+  }
+  const city=(el('cCity')&&el('cCity').value||'').trim()||'Casablanca';
+  const phoneRaw=(el('cPhone')&&el('cPhone').value||'').trim();
+  const cleanPh=cleanMoroccanPhone(phoneRaw);
+  const pPhone=cleanPh?('+212 '+cleanPh):null;
+  const pLines=buildQuoteLines();
+  const pCode=activePromoCode?activePromoCode.trim().toUpperCase():null;
+  isQuoting=true;quoteErrorMsg='';
+  try{
+    const res=await sbReq("rpc/quote_order",{
+      method:"POST",
+      body:JSON.stringify({
+        p_city:city,
+        p_lines:pLines,
+        p_code:pCode,
+        p_phone:pPhone
+      })
+    });
+    if(mySeq!==quoteRequestSeq)return lastQuote;
+    const data=Array.isArray(res)?res[0]:res;
+    if(data&&typeof data==='object'){
+      lastQuote=data;
+      quoteErrorMsg='';
+      const msgEl=el('cartPromoMsg');
+      if(msgEl){
+        if(pCode){msgEl.style.color='#0b5d2a';msgEl.textContent='✅ تم تطبيق الكود: '+pCode}
+        else msgEl.textContent='';
+      }
+      renderQuoteSummaryUI();
+      isQuoting=false;
+      return data;
+    }
+    throw new Error('BAD_QUOTE');
+  }catch(e){
+    if(mySeq!==quoteRequestSeq)return lastQuote;
+    isQuoting=false;
+    const rawMsg=String((e&&e.message)||e||'');
+    if(/INVALID_CODE/i.test(rawMsg)){
+      quoteErrorMsg='INVALID_CODE';
+      const msgEl=el('cartPromoMsg');
+      if(msgEl){msgEl.style.color='#e60000';msgEl.textContent='❌ الكود غير صالح أو منتهي الصلاحية (INVALID_CODE)'}
+      activePromoCode='';
+      const clr=el('clearPromoBtn');if(clr)clr.style.display='none';
+    }else{
+      quoteErrorMsg=sbErrMsg(e);
+    }
+    lastQuote=null;
+    renderQuoteSummaryUI();
+    return null;
+  }
+}
+
+function renderQuoteSummaryUI(){
+  const box=el('cartQuoteSummary');
+  const feeLine=el('deliveryFeeLine');
+  const totEl=el('cartDetailTotal');
+  if(!items.length){
+    if(box)box.style.display='none';
+    return;
+  }
+  if(!lastQuote){
+    if(box){
+      if(quoteErrorMsg&&quoteErrorMsg!=='INVALID_CODE'){
+        box.style.display='block';
+        box.innerHTML='<span style="color:#e60000">تعذر حساب العروض من الخادم مؤقتاً: '+escapeHtml(quoteErrorMsg)+'</span>';
+      }else{
+        box.style.display='none';
+      }
+    }
+    return;
+  }
+  const q=lastQuote;
+  const sub=Number(q.subtotal??t);
+  const del=Number(q.delivery??deliveryFee((el('cCity')&&el('cCity').value)||'',sub));
+  const tot=Number(q.total??(sub+del));
+  const qLines=Array.isArray(q.lines)?q.lines:[];
+  const qOffers=Array.isArray(q.offers)?q.offers:[];
+
+  let htmlParts=[];
+  qLines.forEach(ln=>{
+    const isFree=ln.free||Number(ln.final_price??ln.unit_price??ln.price)===0;
+    const isGift=Boolean(ln.is_gift||ln.gift);
+    if(isGift){
+      htmlParts.push('<div class="q-row q-gift"><span>🎁 هدية: '+escapeHtml(ln.label||ln.name||ln.productId)+'</span><span>مجاني</span></div>');
+    }else if(isFree){
+      htmlParts.push('<div class="q-row q-free"><span>🎉 قطعة مجانية: '+escapeHtml(ln.label||ln.name||ln.productId)+'</span><span>0 DH</span></div>');
+    }
+  });
+  if(qOffers.length){
+    htmlParts.push('<div style="margin-bottom:4px;color:#333"><b>🏷️ العروض المطبقة:</b> '+qOffers.map(of=>escapeHtml(typeof of==='string'?of:(of.name||of.code||of.kind||''))).filter(Boolean).join(' • ')+'</div>');
+  }
+  htmlParts.push('<div class="q-row"><span>المجموع الفرعي / Sous-total</span><b>'+sub+' DH</b></div>');
+  htmlParts.push('<div class="q-row"><span>التوصيل / Livraison</span><b'+(del===0?' class="q-free"':'')+'>'+(del===0?'مجاني / Gratuit':(del+' DH'))+'</b></div>');
+  htmlParts.push('<div class="q-row q-total"><span>المجموع النهائي / Total</span><span>'+tot+' DH</span></div>');
+
+  if(box){box.innerHTML=htmlParts.join('');box.style.display='block'}
+  if(feeLine)feeLine.innerText='Livraison: '+(del===0?'Gratuit (0 DH)':(del+' DH'))+' | Total avec livraison: '+tot+' DH';
+  if(totEl)totEl.innerText=T[currentLang].cart+c+T[currentLang].total+sub+T[currentLang].dh;
+}
+
+async function applyPromoCode(){
+  const inp=el('cartPromoInput');
+  const code=((inp&&inp.value)||'').trim().toUpperCase();
+  if(!code){clearPromoCode();return}
+  activePromoCode=code;
+  const clr=el('clearPromoBtn');if(clr)clr.style.display='inline-block';
+  const msgEl=el('cartPromoMsg');if(msgEl){msgEl.style.color='#333';msgEl.textContent='⏳ جاري التحقق من الكود...'}
+  await fetchServerQuote();
+}
+
+function clearPromoCode(){
+  activePromoCode='';
+  if(el('cartPromoInput'))el('cartPromoInput').value='';
+  if(el('clearPromoBtn'))el('clearPromoBtn').style.display='none';
+  if(el('cartPromoMsg'))el('cartPromoMsg').textContent='';
+  fetchServerQuote();
+}
+
+// Wrap existing functions without breaking them
+const _origApplyPermsOffers=applyAdminPermissionsUI;
+applyAdminPermissionsUI=function(){
+  _origApplyPermsOffers();
+  const oSec=el('adminOffersSection');
+  if(oSec)oSec.style.display=(currentAdminUser&&(currentAdminUser.role==='owner'||hasPerm('canManageDiscounts')))?'block':'none';
+  if(adminUnlocked){resetOfferForm();renderOffersAdminList()}
+};
+
+const _origLoadSupabaseOffers=loadSupabaseData;
+loadSupabaseData=async function(){
+  await _origLoadSupabaseOffers();
+  await loadOffers();
+};
+
+const _origUpdateDeliveryFee=updateDeliveryFee;
+updateDeliveryFee=function(){
+  _origUpdateDeliveryFee();
+  if(el('cartDetail')&&el('cartDetail').style.display==='block'&&items.length){
+    clearTimeout(window._quoteCityTimer);
+    window._quoteCityTimer=setTimeout(()=>{fetchServerQuote()},250);
+  }
+};
+
+const _origShowCart=showCart;
+showCart=function(){
+  _origShowCart();
+  if(items.length)fetchServerQuote();
+  else renderQuoteSummaryUI();
+};
+
+const _origRender=render;
+render=function(){
+  _origRender();
+  updateOfferBar();
+  if(!OFFERS.length)return;
+  const cards=document.querySelectorAll('#grid .card');
+  cards.forEach(card=>{
+    const p=findProductById(card.dataset.pid);if(!p)return;
+    const po=offerOf(p);if(po)card.insertAdjacentHTML('afterbegin','<span style="position:absolute;top:34px;left:6px;z-index:2;background:#e60000;color:#fff;font-size:11px;font-weight:bold;padding:3px 8px;border-radius:10px">'+escapeHtml(offerShort(po))+'</span>');
+    const vo=getVisibleProductOffer(p);if(!vo)return;
+    const badgeEl=card.querySelector('.badge');
+    if(badgeEl){badgeEl.className='badge discount-badge';badgeEl.textContent=vo.badge}
+    const priceEl=card.querySelector('.price');
+    if(priceEl){
+      priceEl.innerHTML=vo.newPrice+' '+escapeHtml(T[currentLang].dh)+'<span class="old">'+vo.oldPrice+' DH</span>';
+    }
+  });
+};
+
+// Override orderWA to use server quote_order total and send promoCode
+orderWA=async function(){
+  if(isSubmittingOrder)return;
+  if(c==0){alert(T[currentLang].alertEmpty);return}
+  let nm=el('cName').value.trim(),phRaw=el('cPhone').value.trim(),ct=el('cCity').value.trim(),ad=el('cAddress').value.trim();
+  if(!nm||!phRaw||!ct||!ad){alert(T[currentLang].alertFill);return}
+  const submitBtn=el('orderSubmitBtn'),origBtnText=submitBtn?submitBtn.innerText:'',fbBox=el('waFallbackBox'),fbText=el('waFallbackText'),fbLink=el('waFallbackLink');
+  if(fbBox)fbBox.style.display='none';
+  const phone=cleanMoroccanPhone(phRaw);
+  if(!phone){alert({fr:'Numéro de téléphone invalide. Exemple : 699087501',ar:'رقم الهاتف غير صحيح. مثال: 699087501',en:'Invalid phone number. Example: 699087501'}[currentLang]);return}
+  isSubmittingOrder=true;if(submitBtn){submitBtn.disabled=true;submitBtn.innerText='⏳ جاري تسجيل الطلب...'}
+  const stopSubmit=()=>{isSubmittingOrder=false;if(submitBtn){submitBtn.disabled=false;submitBtn.innerText=origBtnText}};
+  try{
+    const rows=await sbReq("Products?select=*&order=id.asc");
+    if(!Array.isArray(rows))throw new Error('BAD_PRODUCTS');
+    PRODUCTS=rows.map(mapRowToProduct);productsLoadError="";productsLoadedOnce=true;
+  }catch(_){stopSubmit();alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return}
+  const availChk=validateCartAvailability();if(!availChk.ok){stopSubmit();alert(availChk.msg);showCart();return}
+  syncCartPrices();render();
+
+  const shownTotal=lastQuote&&quoteSig===cartSig()?Number(lastQuote.total):null;
+  const quote=await fetchServerQuote();
+  if(!quote){
+    stopSubmit();
+    if(quoteErrorMsg==='INVALID_CODE'){alert('كود التخفيض غير صالح. يرجى تعديله أو حذفه والمحاولة مجدداً.');return}
+    alert('تعذر حساب السعر النهائي من الخادم. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return;
+  }
+  const qSub=Number(quote.subtotal??t);
+  const qDel=Number(quote.delivery??deliveryFee(ct,qSub));
+  const qTotal=Number(quote.total??(qSub+qDel));
+
+  if(shownTotal!=null&&shownTotal!==qTotal){stopSubmit();alert('تغير المجموع إلى '+qTotal+' درهم. راجع السلة ثم أعد الإرسال.');return}
+  let ph='+212 '+phone;
+  const lineItems=(quote.lines||[]).map(x=>({...x,productId:String(x.productId)}));
+  let no={num:'',name:nm,phone:ph,city:ct,address:ad,items:lineItems.map(x=>x.label),lineItems,promoCode:activePromoCode||null,stockDeducted:false,prices:lineItems.map(x=>Number(x.price)),status:lineItems.map(()=>'قيد الانتظار'),statusAll:'قيد الانتظار',total:qSub,deliveryFee:qDel,time:new Date().toLocaleString(),dateISO:new Date().toISOString().slice(0,10)};
+  try{
+    const res=await sbReq("rpc/create_order",{method:"POST",body:JSON.stringify({p_name:nm,p_phone:ph,p_city:ct,p_order_data:no,p_total:qTotal})});
+    const row=Array.isArray(res)?res[0]:res;
+    if(!row||row.id==null||!row.order_num)throw new Error('MISSING_ORDER_NUM');
+    no.id=row.id;no.num=String(row.order_num);
+  }catch(err){
+    stopSubmit();
+    const em=String((err&&err.message)||err||'');
+    if(/PRICE_MISMATCH/i.test(em)){
+      await fetchServerQuote();
+      alert('تغير المجموع بسبب تحديث العروض أو الأسعار. تمت إعادة الحساب، يرجى مراجعة السلة وإعادة الإرسال.');
+      return;
+    }
+    if(/INVALID_CODE/i.test(em)){
+      alert('كود التخفيض غير صالح (INVALID_CODE). يرجى إزالته أو تصحيحه.');
+      return;
+    }
+    alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return;
+  }
+  orders.unshift(no);saveOrders();if(adminUnlocked){renderConfirm();updateAdminStats()}
+  const detailedLines=lineItems.map((li,idx)=>{const szPart=li.size&&!String(li.label||'').includes(li.size)?(' | المقاس: '+li.size):'';return '- '+(idx+1)+') '+li.label+szPart+' — '+li.price+' DH'}).join('\n');
+  let msg='🛍️ NOUVELLE COMMANDE '+no.num+' - NILE SHOP 🇲🇦\n👤 Nom : '+nm+'\n📞 Télé : '+ph+'\n🏙️ Ville : '+ct+'\n📍 Adresse : '+ad+'\n📦 Produits :\n'+detailedLines+(activePromoCode?'\n🎟️ Code Promo : '+activePromoCode:'')+'\n💰 Sous-total : '+qSub+' DH\n🚚 Livraison : '+qDel+' DH\n🧾 Total Final : '+qTotal+' DH';
+  const waUrl=buildWAUrl('212601593098',msg);
+  c=0;t=0;items=[];cartIdx=[];activePromoCode='';lastQuote=null;saveCart();upd();render();
+  if(el('cartPromoInput'))el('cartPromoInput').value='';
+  if(el('clearPromoBtn'))el('clearPromoBtn').style.display='none';
+  if(el('cartPromoMsg'))el('cartPromoMsg').textContent='';
+  isSubmittingOrder=false;if(submitBtn){submitBtn.disabled=false;submitBtn.innerText=origBtnText}
+  let popup=null;try{popup=window.open(waUrl,'_blank','noopener')}catch(_){popup=null}
+  if(popup){closeCartDetail();alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num)}
+  else if(fbBox&&fbText&&fbLink){fbText.innerText='تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num+' — اضغط الزر بالأسفل لفتح WhatsApp:';fbLink.href=waUrl;fbBox.style.display='block'}
+  else alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num);
+};
+
+
+// ===== إضافات العروض: النافذة، الشارة، تنبيه السلة، موديل واحد لكل عرض، زر الرجوع =====
+const isItemOffer=o=>!String(o.code||'').trim()&&o.kind!=='order_discount'&&o.kind!=='free_delivery';
+function offerScope(o,p){
+  const pid=String(p.id),a=k=>Array.isArray(o[k])?o[k].map(String):[];
+  if(a('excluded_ids').includes(pid))return false;
+  if(o.target_all)return true;
+  const cats=a('categories'),subs=a('sub_cats'),tags=a('tags'),ids=a('product_ids'),sizes=a('sizes');
+  if(!(cats.length+subs.length+tags.length+ids.length+sizes.length))return false;
+  const has=(list,v)=>!list.length||list.some(x=>x.toLowerCase()===String(v||'').toLowerCase());
+  return has(cats,p.cat)&&has(subs,p.subCat)&&(!ids.length||ids.includes(pid))&&(!tags.length||(p.tags||[]).some(x=>tags.includes(x)))&&(!sizes.length||[...sizesFor(p.name,p.cat,p.customSize),...Object.keys(p.sizeStock||{})].some(x=>sizes.includes(x)));
+}
+function offerOf(p){return OFFERS.filter(o=>isOfferActiveNow(o)&&isItemOffer(o)&&offerScope(o,p)).sort((a,b)=>(b.priority||0)-(a.priority||0))[0]||null}
+function offerShort(o){
+  const b=o.buy_qty||1;
+  return{buy_get:b+'+'+o.get_qty+' مجانا',percent:'-'+o.percent+'%',fixed_off:'-'+o.amount+' DH',nth_percent:'القطعة '+(b+1)+' -'+o.percent+'%',bundle_price:b+' بـ '+o.amount+' DH',gift:'🎁 هدية',free_delivery:'توصيل مجاني',order_discount:'-'+(o.percent?o.percent+'%':o.amount+' DH')}[o.kind]||o.name;
+}
+function offerLong(o){
+  if(o.kind==='buy_get')return 'اشترِ '+o.buy_qty+' واحصل على '+o.get_qty+' مجانا';
+  return offerShort(o)+(o.min_total?' ابتداءً من '+o.min_total+' درهم':'');
+}
+function offerRemaining(o){
+  const ms=new Date(o.ends_at).getTime()-Date.now(),d=Math.floor(ms/864e5);
+  if(d>=1)return 'تبقى '+(d===1?'يوم واحد':d===2?'يومان':d<=10?d+' أيام':d+' يوما')+' على انتهاء العرض';
+  return 'تبقى '+Math.floor(ms/36e5)+' س و '+Math.floor(ms%36e5/6e4)+' د على انتهاء العرض';
+}
+let offersLoaded=false;
+function maybeShowOffers(){
+  if(!offersLoaded||el('welcomeModal').style.display==='flex'||adminUnlocked||location.hash==='#admin')return;
+  try{if(sessionStorage.getItem('nile_offers_seen'))return}catch(_){}
+  const list=OFFERS.filter(o=>isOfferActiveNow(o)&&!String(o.code||'').trim()&&o.show_popup!==false);if(!list.length)return;
+  el('offersList').innerHTML=list.map(o=>'<div onclick="openOffer(\''+safeAttr(o.id)+'\')" style="cursor:pointer;margin-bottom:12px;border-radius:14px;overflow:hidden;border:1px solid #eee">'+(o.image_url?'<img src="'+safeAttr(o.image_url)+'" alt="'+safeAttr(o.name)+'" style="width:100%;display:block">':'<div style="background:#e60000;color:#fff;text-align:center;padding:30px 14px;font-weight:bold"><div style="font-size:26px">'+escapeHtml(o.name)+'</div><div style="font-size:17px;margin-top:8px">'+escapeHtml(offerLong(o))+'</div></div>')+(o.ends_at?'<div style="text-align:center;padding:8px;font-weight:bold;color:#e60000;font-size:13px">⏳ '+offerRemaining(o)+'</div>':'')+'</div>').join('');
+  el('offersPopup').style.display='block';
+  try{sessionStorage.setItem('nile_offers_seen','1')}catch(_){}
+}
+function closeOffers(){el('offersPopup').style.display='none'}
+function activeFilterOffer(){return OFFERS.find(o=>String(o.id)===offerFilterId&&isOfferActiveNow(o))||null}
+function openOffer(id){offerFilterId=String(id);closeOffers();render();el('grid').scrollIntoView()}
+function clearOfferFilter(){offerFilterId='';render()}
+function updateOfferBar(){const o=activeFilterOffer(),b=el('offerBar');b.style.display=o?'block':'none';if(o)b.innerHTML='🏷️ '+escapeHtml(o.name)+' <button type="button" onclick="clearOfferFilter()" style="width:auto;margin:0 8px;padding:6px 12px">✕ كل المنتجات</button>'}
+
+// شريط السلة وتنبيه "أضف قطعة أخرى"
+let quoteSig='',barTimer=0;
+const cartSig=()=>JSON.stringify([cartIdx,activePromoCode]);
+const _plainUpd=upd;
+upd=function(){
+  _plainUpd();if(!items.length)return;
+  if(lastQuote&&quoteSig===cartSig()){
+    const sub=Number(lastQuote.subtotal),off=Math.round((t-sub)*100)/100;
+    if(off>0)el('cartT').innerText=T[currentLang].cart+c+T[currentLang].total+sub+T[currentLang].dh+' | الخصم: ناقص '+off+' درهم';
+  }else{clearTimeout(barTimer);barTimer=setTimeout(()=>fetchServerQuote(),300)}
+};
+const _plainQuote=fetchServerQuote;
+fetchServerQuote=async function(){const sig=cartSig(),q=await _plainQuote();if(q){quoteSig=sig;upd()}return q};
+function offerHints(){
+  const groups=new Map();
+  cartIdx.forEach(ci=>{const p=findProductById(ci.productId),o=p&&offerOf(p);if(!o||o.kind!=='buy_get')return;
+    const sz=(o.sizes||[]);if(sz.length&&!sz.includes(ci.size))return;
+    if(!o.with_product_discount&&getDiscountInfo(p).active)return;
+    groups.set(o,(groups.get(o)||0)+1)});
+  return [...groups].map(([o,n])=>{const b=Number(o.buy_qty),f=Number(o.get_qty),r=n%(b+f),m=b+f-r;return r>=b&&b>0?(m===1?'أضف قطعة واحدة أخرى واحصل عليها مجانا':'أضف '+m+' قطع أخرى واحصل عليها مجانا')+' ('+o.name+')':''}).filter(Boolean);
+}
+const _plainCartList=renderCartList;
+renderCartList=function(){_plainCartList();el('cartList').insertAdjacentHTML('beforeend',offerHints().map(h=>'<div style="background:#fff0f0;color:#e60000;border:1px dashed #e60000;border-radius:10px;padding:10px;margin-top:8px;font-weight:bold;font-size:13px">🎁 '+escapeHtml(h)+'</div>').join(''))};
+
+// موديل واحد لكل عرض
+function offerClash(draft,pid){
+  const id=el('offerEditId').value;
+  return OFFERS.find(o=>String(o.id)!==id&&isItemOffer(o)&&(!o.ends_at||new Date(o.ends_at)>new Date())&&PRODUCTS.some(p=>(pid?String(p.id)===pid:offerScope(draft,p))&&offerScope(o,p)));
+}
+el('offerScopeProducts').addEventListener('change',e=>{
+  const box=e.target;if(!box.checked)return;
+  const o=offerClash(null,String(box.value));if(!o)return;
+  box.checked=false;box.parentElement.classList.remove('checked');_offerSelProdIds.delete(String(box.value));
+  alert('هذا الموديل موجود أصلا في عرض «'+o.name+'»، ولم تتم إضافته.');
+});
+
+// زر الرجوع
+(function(){
+  const shown=id=>getComputedStyle(el(id)).display!=='none';
+  const layers={welcomeModal:[()=>shown('welcomeModal'),closeWelcomeModal],offersPopup:[()=>shown('offersPopup'),closeOffers],detail:[()=>shown('detail'),closeDetail],cartDetail:[()=>shown('cartDetail'),closeCartDetail],authModal:[()=>shown('authModal'),closeAuthModal],editModal:[()=>shown('editModal'),closeEditModal],
+    adminBox:[()=>shown('adminBox'),()=>{el('adminBox').style.display='none';el('shopWrap').classList.remove('hidden')}],
+    offer:[()=>!!activeFilterOffer(),clearOfferFilter],
+    cat:[()=>currentCat!=='all',()=>document.querySelector('.cats > div').click()]};
+  let stack=[],depth=(history.state&&history.state.nile)||0,skipping=false;
+  function refresh(){stack=stack.filter(k=>layers[k][0]());Object.keys(layers).forEach(k=>{if(layers[k][0]()&&!stack.includes(k))stack.push(k)})}
+  function sync(){
+    if(skipping)return;refresh();
+    while(depth<stack.length)history.pushState({nile:++depth},'');
+    if(depth>stack.length){skipping=true;const n=stack.length-depth;depth=stack.length;history.go(n)}
+  }
+  window.addEventListener('popstate',ev=>{
+    if(skipping){skipping=false;sync();return}
+    const to=(ev.state&&ev.state.nile)||0;refresh();
+    while(stack.length>to)layers[stack.pop()][1]();
+    depth=to;sync();
+  });
+  new MutationObserver(sync).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['style','class']});
+})();
+
+// Initial load
+loadOffers();
 
 </script>
 </body>
