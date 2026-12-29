@@ -90,7 +90,7 @@ jobs:
                   check("supabase", "customer can read products", False, str(e))
               for label, code in [("no code", None), ("wrong code", "WRONGCODE123")]:
                   try:
-                      payload = {"p_city": "Casablanca", "p_lines": [{"productId": product_id, "label": "E3521", "size": "", "qty": 1}], "p_code": code, "p_phone": "+212 699087501"}
+                      payload = {"p_city": "Casablanca", "p_lines": [{"productId": product_id, "label": "E3521", "size": "2-3 Ans", "qty": 1}], "p_code": code, "p_phone": "+212 699087501"}
                       r = requests.post(base + "/rest/v1/rpc/quote_order", headers=headers, json=payload, timeout=20)
                       print("QUOTE", label, r.status_code, r.text[:1200])
                       if label == "no code":
