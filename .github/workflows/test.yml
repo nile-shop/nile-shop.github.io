@@ -19,7 +19,7 @@ jobs:
           import requests
           from playwright.sync_api import sync_playwright
 
-          SITE = "https://nileshop.ma/"
+          SITE = "https://nile-shop.github.io/"
           results = []
           def check(section, name, condition, detail=""):
               status = "PASS" if condition else "WARN"
