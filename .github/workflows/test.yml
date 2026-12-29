@@ -1,86 +1,211 @@
 name: Test Shop
-on: workflow_dispatch
+
+on:
+  workflow_dispatch:
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm init -y && npm i playwright && npx playwright install --with-deps chromium
-      - name: Order E3521 test
+      - name: Install Playwright
         run: |
-          cat > test.js <<'EOF'
-          const { chromium } = require('playwright');
-          (async () => {
-            const browser = await chromium.launch();
-            const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
-            page.on('pageerror', e => console.log('PAGEERROR: ' + e.message));
-            await page.goto('https://nile-shop.github.io/', { waitUntil: 'networkidle', timeout: 60000 });
-            await page.waitForTimeout(1000);
-            await page.evaluate(() => {
-              if (typeof closeWelcomeModal === 'function') closeWelcomeModal();
-              const m = document.getElementById('welcomeModal');
-              if (m) m.remove();
-            });
-            const opened = await page.evaluate(() => {
-              const els = [...document.querySelectorAll('*')].filter(e => e.children.length === 0 && e.innerText && e.innerText.includes('E3521'));
-              for (const el of els) {
-                let node = el;
-                for (let i = 0; i < 8 && node; i++) {
-                  if (node.getAttribute && node.getAttribute('onclick')) { node.click(); return node.getAttribute('onclick'); }
-                  node = node.parentElement;
-                }
-              }
-              if (els[0]) { els[0].click(); return 'clicked title'; }
-              return '';
-            });
-            console.log('OPENED VIA: ' + opened);
-            await page.waitForTimeout(1000);
-            console.log('TITLE: ' + await page.evaluate(() => (document.getElementById('d-title') || {}).innerText || ''));
-            console.log('SIZES HTML: ' + await page.evaluate(() => (document.getElementById('d-sizes') || {}).innerHTML || 'NO d-sizes'));
-            await page.screenshot({ path: '01-detail.png' });
-            const clicked = await page.evaluate(() => {
-              const btns = [...document.querySelectorAll('#d-sizes button, #d-sizes *')];
-              const size = btns.find(b => b.innerText && b.innerText.trim().startsWith('2-3') && !b.disabled);
-              if (size) { size.click(); return size.innerText.trim(); }
-              return '';
-            });
-            console.log('SIZE CLICKED: ' + clicked);
-            await page.waitForTimeout(600);
-            console.log('SELECTED: ' + await page.evaluate(() => (document.getElementById('d-selected') || {}).innerText || ''));
-            await page.screenshot({ path: '02-size.png' });
-            await page.click('#detailAdd');
-            await page.waitForTimeout(800);
-            await page.evaluate(() => showCart());
-            await page.waitForTimeout(800);
-            console.log('CART TOTAL: ' + await page.evaluate(() => (document.getElementById('cartTotal') || {}).innerText || ''));
-            await page.fill('#cName', 'TEST NE PAS ENVOYER');
-            await page.fill('#cPhone', '0600000000');
-            await page.fill('#cCity', 'Casablanca');
-            await page.fill('#cAddress', 'Adresse test');
-            await page.waitForTimeout(500);
-            await page.screenshot({ path: '03-cart.png', fullPage: true });
-            console.log('FALLBACK HREF: ' + await page.evaluate(() => (document.getElementById('waFallback') || {}).href || ''));
-            const popupPromise = page.context().waitForEvent('page', { timeout: 8000 }).catch(() => null);
-            await page.click('#orderSubmitBtn');
-            const popup = await popupPromise;
-            await page.waitForTimeout(1000);
-            if (popup) {
-              console.log('RESULT: WHATSAPP OPENED');
-              console.log('DECODED: ' + decodeURIComponent(popup.url()));
-            } else {
-              console.log('RESULT: NO WHATSAPP POPUP');
-              console.log('TOAST: ' + await page.evaluate(() => (document.getElementById('toast') || {}).innerText || ''));
-            }
-            await browser.close();
-          })();
-          EOF
-          node test.js | tee report.txt
-      - uses: actions/upload-artifact@v4
+          pip install playwright requests
+          playwright install --with-deps chromium
+
+      - name: Full final test from real index
+        run: |
+          cat > test_shop.py << 'PY'
+          import re, time, urllib.request
+          import requests
+          from playwright.sync_api import sync_playwright
+
+          SITE = "https://nileshop.ma/"
+          results = []
+          def check(section, name, condition, detail=""):
+              status = "PASS" if condition else "WARN"
+              results.append((section, name, status))
+              print(f"{status} [{section}] {name} {detail}")
+          def has(text, *words):
+              return any(w.lower() in text.lower() for w in words)
+
+          html = urllib.request.urlopen(SITE, timeout=30).read().decode("utf-8", "ignore")
+          print("HTML size:", len(html))
+
+          # Real ids and functions from her index
+          for element_id in ["grid","welcomeModal","offersPopup","offersList","offerBar","cartList","cartPromoInput","cartPromoMsg","cartQuoteSummary","cartDetailTotal","deliveryFeeLine","cName","cPhone","cCity","cAddress","orderSubmitBtn","offerKind","fg-percent","fg-amount","fg-buy-qty","fg-get-qty","fg-gift","offerScopeWrap","offerScopeCats","offerScopeSubCats","offerScopeProducts","offerScopeSizes","offerTags","offerScopeExcluded","saveOfferBtn","offersAdminList","searchInput"]:
+              check("real-ids", element_id, f'id="{element_id}"' in html or f"id='{element_id}'" in html)
+          for fn in ["loadOffers","maybeShowOffers","closeOffers","openOffer","clearOfferFilter","updateOfferBar","updateOfferFormFields","saveOffer","resetOfferForm","applyPromoCode","clearPromoCode","fetchServerQuote","renderQuoteSummaryUI","cleanMoroccanPhone","orderWA","showCart","closeCartDetail","getVisibleProductOffer","offerMatchesProduct","isOfferActiveNow","renderOffersAdminList"]:
+              check("real-functions", fn, fn in html)
+
+          # 1 cart / 3 size-color / 5 discount / 6 values / 8 phone
+          check("1-cart", "quote + PRICE_MISMATCH warning", "quote_order" in html and "PRICE_MISMATCH" in html and has(html, "تغير المجموع", "تغير السعر"))
+          check("3-size-color", "size buttons + color buttons", "size-btn" in html and "color-btn" in html)
+          check("5-discount", "discount_pct + dates", "discount_pct" in html and has(html, "starts_at") and has(html, "ends_at"))
+          check("6-values", "price validation + cart cleanup", has(html, "price <= 0", "price<=0", "سعر غير صحيح") and "localStorage" in html)
+          check("8-phone", "+212 in cart", "+212" in html and "cleanMoroccanPhone" in html)
+
+          # Server contract
+          for w in ["quote_order","create_order","promoCode","lineItems","productId","INVALID_CODE","MISSING_ORDER_NUM"]:
+              check("server", w, w in html)
+
+          # Offers kinds, real columns, scope
+          for w in ["percent","fixed_off","buy_get","nth_percent","bundle_price","order_discount","gift","free_delivery"]:
+              check("offers-kinds", w, w in html)
+          for w in ["free_qty","is_active","show_popup","image_url","buy_qty","min_total","gift_product_id","gift_size","code","max_uses","once_per_customer","starts_at","ends_at","priority","with_product_discount","stackable","target_all","categories","sub_cats","tags","product_ids","sizes","excluded_ids"]:
+              check("offers-columns", w, w in html)
+          check("admin", "canManageDiscounts", "canManageDiscounts" in html)
+          check("customer", "popup + remaining time + back", "offersPopup" in html and "offerRemaining" in html and has(html, "popstate", "history.pushState"))
+          check("extras", "viewport + utf-8 + title", "viewport" in html and "utf-8" in html.lower() and "<title" in html.lower())
+
+          # Supabase real key format
+          urls = re.findall(r"https://[a-z0-9]+\.supabase\.co", html)
+          keys = re.findall(r"sb_publishable_[A-Za-z0-9_\-]+", html) or re.findall(r"eyJ[A-Za-z0-9_\-\.]{80,}", html)
+          check("supabase", "url + publishable key found", bool(urls and keys), str(urls[:1]))
+          product_id = "E3521"
+          if urls and keys:
+              base, key = urls[0], keys[0]
+              headers = {"apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json"}
+              try:
+                  r = requests.get(base + "/rest/v1/offers?select=*&order=id.desc&limit=20", headers=headers, timeout=20)
+                  print("OFFERS READ:", r.status_code, r.text[:1200])
+                  check("supabase", "customer can read offers", r.status_code == 200)
+                  if r.status_code == 200 and r.json():
+                      cols = sorted(r.json()[0].keys())
+                      print("OFFERS COLUMNS:", cols)
+                      for col in ["kind","free_qty","is_active","show_popup","image_url","code","max_uses","once_per_customer"]:
+                          check("supabase-columns", col, col in cols)
+              except Exception as e:
+                  check("supabase", "customer can read offers", False, str(e))
+              try:
+                  r = requests.get(base + "/rest/v1/products?select=*&limit=100", headers=headers, timeout=20)
+                  print("PRODUCTS READ:", r.status_code, r.text[:500])
+                  check("supabase", "customer can read products", r.status_code == 200)
+                  if r.status_code == 200:
+                      for prod in r.json():
+                          if "E3521" in str(prod):
+                              product_id = str(prod.get("id", "E3521"))
+                              print("E3521 PRODUCT:", prod)
+                              break
+              except Exception as e:
+                  check("supabase", "customer can read products", False, str(e))
+              for label, code in [("no code", None), ("wrong code", "WRONGCODE123")]:
+                  try:
+                      payload = {"p_city": "Casablanca", "p_lines": [{"productId": product_id, "label": "E3521", "size": "", "qty": 1}], "p_code": code, "p_phone": "+212 699087501"}
+                      r = requests.post(base + "/rest/v1/rpc/quote_order", headers=headers, json=payload, timeout=20)
+                      print("QUOTE", label, r.status_code, r.text[:1200])
+                      if label == "no code":
+                          check("supabase", "quote_order answers", r.status_code == 200)
+                          check("supabase", "quote lines/subtotal/delivery/total/offers", all(w in r.text for w in ["lines","subtotal","delivery","total","offers"]))
+                      else:
+                          check("supabase", "wrong code rejected", r.status_code != 200 or "INVALID_CODE" in r.text)
+                  except Exception as e:
+                      check("supabase", "quote " + label, False, str(e))
+
+          # Browser phone test
+          errors, console_errors, blocked, dialogs = [], [], [], []
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              page = browser.new_page(viewport={"width": 390, "height": 844})
+              page.on("pageerror", lambda e: errors.append(str(e)))
+              page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+              page.on("dialog", lambda d: (dialogs.append(d.message), d.accept()))
+              page.route("**/rpc/create_order*", lambda route: (blocked.append(route.request.url), route.abort()))
+              start = time.time()
+              page.goto(SITE, wait_until="domcontentloaded", timeout=60000)
+              page.wait_for_timeout(7000)
+              print("TITLE:", page.title(), "LOAD:", round(time.time()-start,1), "s")
+              body = page.inner_text("body")
+              print("BODY SAMPLE:", body[:1200])
+              check("browser", "site loads", len(body.strip()) > 50)
+              check("browser", "no page errors", len(errors) == 0, str(errors[:3]))
+              check("extras", "no console errors", len(console_errors) == 0, str(console_errors[:3]))
+              cards = page.locator("#grid .card").count()
+              print("PRODUCT CARDS:", cards)
+              check("browser", "product cards shown", cards > 0, str(cards))
+
+              # Real phone function tests
+              try:
+                  phones = page.evaluate("""() => ({
+                    local: cleanMoroccanPhone('0699087501'),
+                    noZero: cleanMoroccanPhone('699087501'),
+                    intl: cleanMoroccanPhone('+212699087501'),
+                    bad: cleanMoroccanPhone('123'),
+                    landline: cleanMoroccanPhone('0522123456')
+                  })""")
+                  print("PHONE TESTS:", phones)
+                  check("8-phone", "0699087501 accepted", bool(phones["local"]))
+                  check("8-phone", "699087501 accepted", bool(phones["noZero"]))
+                  check("8-phone", "+212 accepted", bool(phones["intl"]))
+                  check("8-phone", "123 rejected", not phones["bad"])
+              except Exception as e:
+                  check("8-phone", "cleanMoroccanPhone callable", False, str(e))
+
+              extra = page.evaluate("""() => {
+                const imgs=[...document.images], ids=[...document.querySelectorAll('[id]')].map(e=>e.id);
+                return {broken: imgs.filter(i=>i.complete&&i.naturalWidth===0).map(i=>i.src).slice(0,10),
+                        dup: ids.filter((id,i)=>ids.indexOf(id)!==i).slice(0,10),
+                        sw: document.documentElement.scrollWidth, iw: window.innerWidth,
+                        kinds: document.getElementById('offerKind') ? [...document.getElementById('offerKind').options].map(o=>o.value) : []}
+              }""")
+              print("EXTRAS:", extra)
+              check("extras", "no broken images", len(extra["broken"]) == 0, str(extra["broken"]))
+              check("extras", "no phone overflow", extra["sw"] <= extra["iw"] + 5, f"{extra['sw']} vs {extra['iw']}")
+              check("extras", "no duplicate ids", len(extra["dup"]) == 0, str(extra["dup"]))
+              for kind in ["percent","fixed_off","buy_get","nth_percent","bundle_price","order_discount","gift","free_delivery"]:
+                  check("admin-kinds", kind + " in offerKind menu", kind in extra["kinds"], str(extra["kinds"]))
+
+              items = page.locator("button, a, [onclick], select")
+              print("CLICKABLE COUNT:", items.count())
+              for i in range(min(items.count(), 200)):
+                  try:
+                      print(f"BUTTON {i+1}: visible={items.nth(i).is_visible()} text={items.nth(i).inner_text(timeout=500).strip()[:80]}")
+                  except Exception:
+                      print(f"BUTTON {i+1}: unreadable")
+
+              # Safe real clicks: close welcome, close offers, search E3521
+              for selector in ["#welcomeModal .welcome-close", "#welcomeModal .welcome-btn"]:
+                  try:
+                      if page.locator(selector).first.is_visible(timeout=1000):
+                          page.locator(selector).first.click(); page.wait_for_timeout(600)
+                          print("CLICKED:", selector); break
+                  except Exception:
+                      pass
+              try:
+                  page.evaluate("closeOffers()")
+                  check("customer", "closeOffers works", True)
+              except Exception as e:
+                  check("customer", "closeOffers works", False, str(e))
+              try:
+                  page.fill("#searchInput", "E3521"); page.wait_for_timeout(1500)
+                  found = page.locator("#grid .card").count()
+                  print("E3521 SEARCH CARDS:", found, page.inner_text("#grid")[:500])
+                  check("customer", "search E3521 finds product", found > 0)
+                  page.fill("#searchInput", ""); page.wait_for_timeout(1000)
+              except Exception as e:
+                  check("customer", "search E3521 finds product", False, str(e))
+              try:
+                  page.go_back(timeout=3000); page.wait_for_timeout(800)
+                  check("customer", "back does not crash", True)
+              except Exception as e:
+                  check("customer", "back does not crash", False, str(e))
+              print("DIALOGS:", dialogs)
+              page.screenshot(path="shop.png", full_page=True)
+              browser.close()
+
+          print("\n===== FINAL SUMMARY =====")
+          for section in sorted(set(s for s,n,st in results)):
+              rows=[r for r in results if r[0]==section]
+              print(f"{section}: {sum(1 for r in rows if r[2]=='PASS')}/{len(rows)} PASS")
+              for s,n,st in rows:
+                  if st!="PASS": print("  WARN:", n)
+          print("Real orders blocked:", len(blocked))
+          assert len(body.strip()) > 50
+          PY
+          python test_shop.py
+
+      - name: Save screenshot
         if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: screenshots
-          path: |
-            *.png
-            report.txt
+          name: shop-screenshot
+          path: shop.png
