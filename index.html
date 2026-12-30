@@ -877,7 +877,7 @@ function logErr(e,where){
 }
 function sbErrMsg(e){
   const m=String((e&&e.message)||e||'');
-  const rules=[[/مهلة|failed to fetch|networkerror|load failed|ERR_/i,'تعذر الاتصال. تحقق من الإنترنت ثم أعد المحاولة.'],
+  const rules=[[/COMMENT_RATE_LIMIT/,'أرسلت عدة تقييمات في وقت قصير. حاول لاحقاً.'],[/COMMENT_DUPLICATE/,'هذا التقييم مرسل من قبل.'],[/COMMENT_INVALID/,'التقييم غير مقبول: تحقق من الطول ولا تضع روابط.'],[/ORDER_RATE_LIMIT/,'طلبات كثيرة في وقت قصير. حاول لاحقاً أو راسلنا على WhatsApp.'],[/مهلة|failed to fetch|networkerror|load failed|ERR_/i,'تعذر الاتصال. تحقق من الإنترنت ثم أعد المحاولة.'],
     [/NO_ROWS/,'لم يتم الحفظ: ليست لديك صلاحية، أو العنصر لم يعد موجودا.'],
     [/PRICE_MISMATCH/,'تغير السعر. حدّث الصفحة وأعد المحاولة.'],
     [/INVALID_CODE/,'كود التخفيض غير صالح.'],
@@ -1408,22 +1408,7 @@ async function saveStaffUser(){
       return;
     }
     if(fnRes.status!==404){const b=await fnRes.json().catch(e=>(logErr(e),{}));throw new Error(/already|registered|exists/i.test(b.error||'')?'هذا البريد مسجل من قبل.':fnRes.status===403?'ليست لديك صلاحية لإنشاء الحسابات.':'رفض الخادم إنشاء الحساب (رمز '+fnRes.status+').')}
-    // Fallback if Edge Function is not deployed yet
-    const tempClient=(window.supabase&&window.supabase.createClient)?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}):null;
-    if(!tempClient)throw new Error('تعذر تهيئة عميل Supabase Auth');
-    const {data,error}=await tempClient.auth.signUp({email,password:pass,options:{data:{name,role:'assistant'}}});
-    if(error||!data||!data.user||!data.user.id)throw new Error((error&&error.message)||'تعذر إنشاء الحساب في Auth');
-    const newUid=data.user.id;
-    await sbReq("profiles",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({id:newUid,full_name:name,email,role:'employee'})});
-    await sbReq("staff_roles",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({
-      user_id:newUid,name,email,role:'assistant',
-      can_add_product:perms.canAddProduct,can_edit_stock:perms.canEditStock,
-      can_manage_comments:perms.canManageComments,can_manage_discounts:perms.canManageDiscounts,
-      can_manage_orders:perms.canManageOrders
-    })});
-    resetStaffForm();
-    await loadStaffUsers();
-    alert('تم إنشاء المساعد (وضع احتياطي). يُنصح بنشر Edge Function create-staff-user لتأكيد البريد تلقائياً ✅');
+    throw new Error('خدمة إنشاء الحسابات غير متاحة حالياً. أعد المحاولة لاحقاً.');
   }catch(e){logErr(e);
     alert('تعذر إنشاء حساب المساعد: '+sbErrMsg(e));
   }
@@ -2187,7 +2172,7 @@ async function loadSupabaseData(){
     PRODUCTS=rows.map(mapRowToProduct);productsLoadError="";productsLoadedOnce=true;setSyncErrorBanner("");syncCartPrices();if(el('cartDetail').style.display==='block')renderCartList();render();if(adminUnlocked)renderStock();
   }catch(e){logErr(e);prodErr=e;PRODUCTS=[];productsLoadError=sbErrMsg(e);productsLoadedOnce=true;setSyncErrorBanner('تعذر تحميل المنتجات من Supabase: '+productsLoadError);render();if(adminUnlocked)renderStock()}
   try{
-    const commentsQuery=adminUnlocked?"comments?select=*&order=id.desc":"comments?select=*&status=eq.approved&order=id.desc";
+    const commentsQuery=adminUnlocked?"comments?select=id,name,stars,comment,text,status,created_at&order=id.desc":"comments?select=id,name,stars,comment,text,status,created_at&status=eq.approved&order=id.desc";
     const cRows=await sbReq(commentsQuery);
     if(Array.isArray(cRows)){comments=cRows.map(r=>({id:r.id,name:r.name||'',stars:Number(r.stars)||5,text:r.comment||r.text||'',status:r.status||'pending',created_at:String(r.created_at||'').slice(0,10)}));saveComments();renderApprovedReviews();if(adminUnlocked){renderAdminComments();updateAdminSectionCounters()}}
   }catch(_){logErr(_);}
@@ -3215,6 +3200,7 @@ orderWA=async function(){
     stopSubmit();
     const em=String((err&&err.message)||err||'');
     if(!/مهلة|fetch|network|load failed|MISSING_ORDER_NUM| 5\d\d/i.test(em))localStorage.removeItem('nile_pending_order');
+    if(/ORDER_RATE_LIMIT/.test(em)){alert(sbErrMsg(err));return}
     if(/INSUFFICIENT/i.test(em)){
       try{await loadSupabaseData()}catch(e){logErr(e)}
       alert('عذراً، أحد المنتجات أو المقاسات لم يعد متوفراً بالكمية المطلوبة. راجع السلة.');
