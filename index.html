@@ -1025,7 +1025,7 @@ function getDiscountInfo(p){
   const pct=Number(p.discountPct||0);
   const startTs=p.discountStart?new Date(p.discountStart).getTime():0;
   const endTs=p.discountEnd?new Date(p.discountEnd).getTime():0;
-  const now=Date.now();
+  const now=serverNow();
   const started=!startTs||Number.isNaN(startTs)||now>=startTs;
   const notEnded=endTs>now;
   if(pct>0&&pct<100&&started&&notEnded){
@@ -1407,13 +1407,14 @@ async function saveStaffUser(){
       alert('تم إنشاء حساب المساعد عبر Edge Function دون المساس بجلسة المالك ✅');
       return;
     }
+    if(fnRes.status!==404){const b=await fnRes.json().catch(e=>(logErr(e),{}));throw new Error(/already|registered|exists/i.test(b.error||'')?'هذا البريد مسجل من قبل.':fnRes.status===403?'ليست لديك صلاحية لإنشاء الحسابات.':'رفض الخادم إنشاء الحساب (رمز '+fnRes.status+').')}
     // Fallback if Edge Function is not deployed yet
     const tempClient=(window.supabase&&window.supabase.createClient)?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}}):null;
     if(!tempClient)throw new Error('تعذر تهيئة عميل Supabase Auth');
     const {data,error}=await tempClient.auth.signUp({email,password:pass,options:{data:{name,role:'assistant'}}});
     if(error||!data||!data.user||!data.user.id)throw new Error((error&&error.message)||'تعذر إنشاء الحساب في Auth');
     const newUid=data.user.id;
-    await sbReq("profiles",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({id:newUid,name,email,role:'assistant'})});
+    await sbReq("profiles",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({id:newUid,full_name:name,email,role:'employee'})});
     await sbReq("staff_roles",{method:"POST",headers:{"Prefer":"resolution=merge-duplicates,return=minimal"},body:JSON.stringify({
       user_id:newUid,name,email,role:'assistant',
       can_add_product:perms.canAddProduct,can_edit_stock:perms.canEditStock,
@@ -2103,7 +2104,7 @@ async function trackOrder(){
     if(!rows||!rows.length){r.innerHTML='Aucune commande trouvée. Vérifiez le numéro de commande et le téléphone.';return}
     const o=rows[0],stLabel=(o.status==='قيد الانتظار'?'جديد':(o.status||''));
     r.innerHTML='<div style="border:1px solid #ddd;padding:8px;border-radius:8px">🧾 '+escapeHtml(o.order_num)+' - '+escapeHtml(stLabel)+' - '+o.total+' DH - '+escapeHtml((o.items||[]).join(', '))+'</div>';
-  }catch(e){logErr(e);r.innerHTML='Service momentanément indisponible, réessayez dans un instant.'}
+  }catch(e){logErr(e);r.innerHTML=/TOO_MANY/.test(String(e&&e.message))?'Trop de tentatives. Réessayez dans 15 minutes.':'Service momentanément indisponible, réessayez dans un instant.'}
 }
 
 let isSubmittingOrder=false;
@@ -2230,7 +2231,7 @@ setInterval(()=>{
     }
   }
   let needCardRender=false;
-  document.querySelectorAll('.promo-countdown').forEach(node=>{const ts=Number(node.getAttribute('data-end')||0);const rem=ts-Date.now();if(ts>0&&rem>0)node.textContent=T[currentLang].promoEnd+formatRemaining(rem);else if(ts>0)needCardRender=true});
+  document.querySelectorAll('.promo-countdown').forEach(node=>{const ts=Number(node.getAttribute('data-end')||0);const rem=ts-serverNow();if(ts>0&&rem>0)node.textContent=T[currentLang].promoEnd+formatRemaining(rem);else if(ts>0)needCardRender=true});
   const dBox=el('detail'),dPromo=el('d-promo'),dPrice=el('d-price');
   if(dBox&&dBox.style.display==='block'&&dPromo){
     const dEnd=Number(dPromo.getAttribute('data-end')||0);
@@ -2605,7 +2606,7 @@ const OFFER_KIND_LABELS={
 
 function isOfferActiveNow(o){
   if(!o||o.active===false)return false;
-  const now=Date.now();
+  const now=serverNow();
   if(o.starts_at){const s=new Date(o.starts_at).getTime();if(!Number.isNaN(s)&&now<s)return false}
   if(o.ends_at){const e=new Date(o.ends_at).getTime();if(!Number.isNaN(e)&&now>=e)return false}
   return true;
@@ -3018,7 +3019,7 @@ async function fetchServerQuote(){
       quoteErrorMsg='';
       const msgEl=el('cartPromoMsg');
       if(msgEl){
-        if(pCode){msgEl.style.color='#0b5d2a';msgEl.textContent='✅ تم تطبيق الكود: '+pCode}
+        if(pCode){const no=data.code_applied===false;msgEl.style.color=no?'#a15c00':'#0b5d2a';msgEl.textContent=no?'⚠️ الكود صحيح لكن شروط العرض غير مستوفاة بعد':'✅ تم تطبيق الكود: '+pCode}
         else msgEl.textContent='';
       }
       renderQuoteSummaryUI();
@@ -3171,8 +3172,13 @@ orderWA=async function(){
   if(fbBox)fbBox.style.display='none';
   const phone=cleanMoroccanPhone(phRaw);
   if(!phone){alert({fr:'Numéro de téléphone invalide. Exemple : 699087501',ar:'رقم الهاتف غير صحيح. مثال: 699087501',en:'Invalid phone number. Example: 699087501'}[currentLang]);return}
+  const sig=JSON.stringify([cartIdx.map(x=>[x.productId,x.size||'']),items,nm,phone,ct,ad,activePromoCode||'']);
+  let pend=null;try{pend=JSON.parse(localStorage.getItem('nile_pending_order'))}catch(e){logErr(e)}
+  if(pend&&(pend.sig!==sig||Date.now()-pend.at>864e5))pend=null;
   isSubmittingOrder=true;if(submitBtn){submitBtn.disabled=true;submitBtn.innerText='⏳ جاري تسجيل الطلب...'}
   const stopSubmit=()=>{isSubmittingOrder=false;if(submitBtn){submitBtn.disabled=false;submitBtn.innerText=origBtnText}};
+  let no,sendTotal;
+  if(pend){no=pend.no;sendTotal=pend.total}else{
   try{
     const rows=await sbReq("Products?select=*&order=id.asc");
     if(!Array.isArray(rows))throw new Error('BAD_PRODUCTS');
@@ -3195,7 +3201,11 @@ orderWA=async function(){
   if(shownTotal!=null&&shownTotal!==qTotal){stopSubmit();alert('تغير المجموع إلى '+qTotal+' درهم. راجع السلة ثم أعد الإرسال.');return}
   let ph='+212 '+phone;
   const lineItems=(quote.lines||[]).map(x=>({...x,productId:String(x.productId)}));
-  let no={num:'',name:nm,phone:ph,city:ct,address:ad,items:lineItems.map(x=>x.label),lineItems,promoCode:activePromoCode||null,stockDeducted:false,prices:lineItems.map(x=>Number(x.price)),status:lineItems.map(()=>'قيد الانتظار'),statusAll:'قيد الانتظار',total:qSub,deliveryFee:qDel,time:new Date().toLocaleString(),dateISO:new Date().toISOString().slice(0,10)};
+  no={num:'',clientRef:'r'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12),name:nm,phone:ph,city:ct,address:ad,items:lineItems.map(x=>x.label),lineItems,promoCode:activePromoCode||null,stockDeducted:false,prices:lineItems.map(x=>Number(x.price)),status:lineItems.map(()=>'قيد الانتظار'),statusAll:'قيد الانتظار',total:qSub,deliveryFee:qDel,time:new Date().toLocaleString(),dateISO:new Date().toISOString().slice(0,10)};
+  sendTotal=qTotal;
+  }
+  try{localStorage.setItem('nile_pending_order',JSON.stringify({sig,no,total:sendTotal,at:pend?pend.at:Date.now()}))}catch(e){logErr(e)}
+  const ph=no.phone,lineItems=no.lineItems,qSub=no.total,qDel=no.deliveryFee,qTotal=sendTotal;
   try{
     const res=await sbReq("rpc/create_order",{method:"POST",body:JSON.stringify({p_name:nm,p_phone:ph,p_city:ct,p_order_data:no,p_total:qTotal})});
     const row=Array.isArray(res)?res[0]:res;
@@ -3204,6 +3214,7 @@ orderWA=async function(){
   }catch(err){logErr(err);
     stopSubmit();
     const em=String((err&&err.message)||err||'');
+    if(!/مهلة|fetch|network|load failed|MISSING_ORDER_NUM| 5\d\d/i.test(em))localStorage.removeItem('nile_pending_order');
     if(/INSUFFICIENT/i.test(em)){
       try{await loadSupabaseData()}catch(e){logErr(e)}
       alert('عذراً، أحد المنتجات أو المقاسات لم يعد متوفراً بالكمية المطلوبة. راجع السلة.');
@@ -3218,8 +3229,9 @@ orderWA=async function(){
       alert('كود التخفيض غير صالح (INVALID_CODE). يرجى إزالته أو تصحيحه.');
       return;
     }
-    alert('تعذر إرسال الطلب. تحقق من الاتصال بالإنترنت وحاول مرة أخرى.');return;
+    alert('تعذر تأكيد الطلب. سلتك محفوظة؛ تحقق من الإنترنت واضغط إرسال من جديد، ولن يتكرر الطلب.');return;
   }
+  localStorage.removeItem('nile_pending_order');
   orders.unshift(no);saveOrders();if(adminUnlocked){renderConfirm();updateAdminStats()}
   const detailedLines=lineItems.map((li,idx)=>{const szPart=li.size&&!String(li.label||'').includes(li.size)?(' | المقاس: '+li.size):'';return '- '+(idx+1)+') '+li.label+szPart+' — '+li.price+' DH'}).join('\n');
   let msg='🛍️ NOUVELLE COMMANDE '+no.num+' - NILE SHOP 🇲🇦\n👤 Nom : '+nm+'\n📞 Télé : '+ph+'\n🏙️ Ville : '+ct+'\n📍 Adresse : '+ad+'\n📦 Produits :\n'+detailedLines+(activePromoCode?'\n🎟️ Code Promo : '+activePromoCode:'')+'\n💰 Sous-total : '+qSub+' DH\n🚚 Livraison : '+qDel+' DH\n🧾 Total Final : '+qTotal+' DH';
@@ -3229,10 +3241,10 @@ orderWA=async function(){
   if(el('clearPromoBtn'))el('clearPromoBtn').style.display='none';
   if(el('cartPromoMsg'))el('cartPromoMsg').textContent='';
   isSubmittingOrder=false;if(submitBtn){submitBtn.disabled=false;submitBtn.innerText=origBtnText}
-  let popup=null;try{popup=window.open(waUrl,'_blank','noopener')}catch(_){logErr(_);popup=null}
-  if(popup){closeCartDetail();alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num)}
-  else if(fbBox&&fbText&&fbLink){fbText.innerText='تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num+' — اضغط الزر بالأسفل لفتح WhatsApp:';fbLink.href=waUrl;fbBox.style.display='block'}
-  else alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num);
+  try{localStorage.setItem('nile_last_order',JSON.stringify({num:no.num,url:waUrl,at:Date.now()}))}catch(e){logErr(e)}
+  renderCartList();showOrderDone(no.num,waUrl);
+  let popup=null;try{popup=window.open(waUrl,'_blank');if(popup)popup.opener=null}catch(e){logErr(e);popup=null}
+  alert('تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+no.num+(popup?'':' — اضغط زر WhatsApp في السلة لإرساله.'));
 };
 
 
@@ -3257,7 +3269,7 @@ function offerLong(o){
   return offerShort(o)+(o.min_total?' ابتداءً من '+o.min_total+' درهم':'');
 }
 function offerRemaining(o){
-  const ms=new Date(o.ends_at).getTime()-Date.now(),d=Math.floor(ms/864e5);
+  const ms=new Date(o.ends_at).getTime()-serverNow(),d=Math.floor(ms/864e5);
   if(d>=1)return 'تبقى '+(d===1?'يوم واحد':d===2?'يومان':d<=10?d+' أيام':d+' يوما')+' على انتهاء العرض';
   return 'تبقى '+Math.floor(ms/36e5)+' س و '+Math.floor(ms%36e5/6e4)+' د على انتهاء العرض';
 }
@@ -3366,7 +3378,7 @@ async function nileTrack(job){
 }
 const _sbReq=sbReq;
 sbReq=async function(path,opts={}){
-  const method=(opts.method||'GET').toUpperCase(),read=method==='GET'||/^rpc\/(quote_order|track_order)/.test(path);
+  const method=(opts.method||'GET').toUpperCase(),read=method==='GET'||/^rpc\/(quote_order|track_order|nile_now)/.test(path);
   const mustMatch=(method==='PATCH'||method==='DELETE')&&!path.startsWith('profiles');
   const run=async()=>{
     const o=mustMatch?{...opts,headers:{...(opts.headers||{}),Prefer:'return=representation'}}:opts;
@@ -3404,6 +3416,30 @@ const nileBusy=new Set();
   };
 });
 window.addEventListener('unhandledrejection',e=>logErr(e.reason,'unhandled'));
+
+
+// ===== توقيت الخادم، وإيقاف العروض المنتهية، ورابط آخر طلب =====
+var offerLiveKey='';
+function serverNow(){return Date.now()+(window.nileOffset||0)}
+function showOrderDone(num,url){
+  const box=el('waFallbackBox');if(!box)return;
+  el('waFallbackText').innerText='تم تسجيل الطلب بنجاح ✅ رقم الطلب: '+num+' — إذا لم يفتح WhatsApp اضغط الزر:';
+  el('waFallbackLink').href=url;box.style.display='block';
+}
+const _showCartDone=showCart;
+showCart=function(){
+  _showCartDone();
+  let last=null;try{last=JSON.parse(localStorage.getItem('nile_last_order'))}catch(e){logErr(e)}
+  if(!items.length&&last&&Date.now()-last.at<864e5)showOrderDone(last.num,last.url);else if(el('waFallbackBox'))el('waFallbackBox').style.display='none';
+};
+function refreshLiveOffers(){
+  const k=OFFERS.filter(isOfferActiveNow).map(o=>o.id).join()+'|'+PRODUCTS.filter(p=>getDiscountInfo(p).active).map(p=>p.id).join();
+  if(k===offerLiveKey)return;
+  const first=!offerLiveKey;offerLiveKey=k;if(first)return;
+  lastQuote=null;syncCartPrices();render();if(el('cartDetail').style.display==='block'){renderCartList();fetchServerQuote()}
+}
+setInterval(refreshLiveOffers,5000);
+(async()=>{try{const t0=Date.now(),r=await sbReq('rpc/nile_now',{method:'POST',body:'{}'}),ms=new Date(r).getTime();if(ms){window.nileOffset=ms-(t0+Date.now())/2;render();upd()}}catch(e){logErr(e)}})();
 
 // Initial load
 loadOffers();
