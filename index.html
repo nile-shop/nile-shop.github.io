@@ -3203,7 +3203,7 @@ orderWA=async function(){
   try{localStorage.setItem('nile_pending_order',JSON.stringify({sig,no,total:sendTotal,at:pend?pend.at:Date.now()}))}catch(e){logErr(e)}
   const ph=no.phone,lineItems=no.lineItems,qSub=no.total,qDel=no.deliveryFee,qTotal=sendTotal;
   try{
-    const res=await sbReq("rpc/create_order",{method:"POST",body:JSON.stringify({p_name:nm,p_phone:ph,p_city:ct,district:orderDistrict(),p_order_data:no,p_total:qTotal})});
+    const res=await sbReq("rpc/create_order",{method:"POST",body:JSON.stringify({p_name:nm,p_phone:ph,p_city:ct,p_order_data:no,p_total:qTotal})});
     const row=Array.isArray(res)?res[0]:res;
     if(!row||row.id==null||!row.order_num)throw new Error('MISSING_ORDER_NUM');
     no.id=row.id;no.num=String(row.order_num);
