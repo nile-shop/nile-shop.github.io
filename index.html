@@ -768,7 +768,7 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
       <label>📞 Téléphone *</label>
       <div class="phone-wrap"><span>+212</span><input id="cPhone" placeholder="6XX XXX XXX - sans 0" inputmode="tel"></div>
       <label>🏙️ Ville *</label><input id="cCity" placeholder="ابحث عن مدينتك / Votre ville" autocomplete="off" oninput="onCityInput()"><div id="cityList" style="display:none;background:#fff;border:1px solid #d4af37;border-radius:10px;max-height:220px;overflow:auto;margin-bottom:8px"></div>
-      <label>🏘️ الحي / Quartier *</label><select id="cDistrictSel" style="display:none"></select><input id="cDistrictTxt" maxlength="40" placeholder="اكتب اسم حيك" oninput="updateDeliveryFee()">
+      <label id="cDistrictLabel" style="display:none">🏘️ الحي / Quartier *</label><select id="cDistrictSel" style="display:none" onchange="updateDeliveryFee()"></select><input id="cDistrictTxt" maxlength="40" placeholder="اكتب اسم حيك" oninput="updateDeliveryFee()">
       <label>📍 Adresse *</label><input id="cAddress" placeholder="Rue et N° de la maison">
     </div>
     <button id="orderSubmitBtn" onclick="orderWA()" style="background:#25D366;color:#fff">✅ Envoyer sur WhatsApp</button>
@@ -1117,18 +1117,15 @@ function syncCartPrices(){
   t=cartIdx.reduce((s,o)=>s+o.price,0);saveCart();upd();
 }
 
+const FEE30=['mohammedia', 'المحمدية', 'dar bouazza', 'دار بوعزة', 'nouaceur', 'النواصر', 'bouskoura', 'بوسكورة'],FEE50=['oujda', 'وجدة', 'nador', 'الناظور', 'berkane', 'بركان', 'taourirt', 'تاوريرت', 'jerada', 'جرادة', 'figuig', 'فكيك', 'guercif', 'جرسيف', 'driouch', 'الدريوش', 'zaio', 'زايو', 'ahfir', 'أحفير', 'saïdia', 'السعيدية', 'bouarfa', 'بوعرفة', 'aïn beni mathar', 'عين بني مطهر', 'debdou', 'دبدو', 'selouane', 'سلوان', 'zeghanghan', 'أزغنغان', 'beni ensar', 'بني أنصار', 'al aroui', 'العروي', 'midar', 'ميضار', 'tiznit', 'تزنيت', 'mirleft', 'مير اللفت', 'sidi ifni', 'سيدي إفني', 'bouizakarne', 'بويزكارن', 'guelmim', 'كلميم', 'assa', 'أسا', 'tan-tan', 'طانطان', 'tarfaya', 'طرفاية', 'laayoune', 'العيون', 'boujdour', 'بوجدور', 'smara', 'السمارة', 'dakhla', 'الداخلة', 'aousserd', 'أوسرد', 'lagouira', 'الكويرة'];
 function deliveryFee(city,total){
-  const amt=Number(total)||0;if(amt>=800)return 0;if(amt>=500)return 20;
-  const raw=String(city||'').toLowerCase().trim();if(!raw)return 20;
-  const norm=raw.replace(/[\u064B-\u065F]/g,'').replace(/\s+/g,' ');
-  const farCasa=['الحي الحسني','حي الحسني','الحسني','hay hassani','الولفة','ولفة','oulfa','الرحمة','رحمة','rahma','البرنوصي','برنوصي','bernoussi','التشارك','تشارك','tacharok','ليساسفة','lissasfa'];
-  const suburbsCasa=['المحمدية','محمدية','mohammedia','الدروة','دروة','deroua','دار بوعزة','بوعزة','dar bouazza'];
-  if(farCasa.some(k=>norm.includes(k))||suburbsCasa.some(k=>norm.includes(k)))return 30;
-  const veryFar=['العيون','عيون','laayoune','تزنيت','tiznit','الناظور','ناظور','nador','وجدة','oujda','بوجدور','boujdour'];
-  if(veryFar.some(k=>norm.includes(k)))return 50;
-  const otherCities=['الرباط','رباط','rabat','سلا','sale','القنيطرة','قنيطرة','kenitra','طنجة','tanger','تطوان','tetouan','فاس','fes','fez','مكناس','meknes','آسفي','اسفي','safi','سطات','settat','خريبكة','khouribga','مراكش','marrakech','أكادير','اكادير','agadir','تارودانت','taroudant'];
-  if(otherCities.some(k=>norm.includes(k)))return 40;
-  if(norm.includes('casa')||norm.includes('casablanca')||norm.includes('الدار البيضاء')||norm.includes('دار البيضاء')||norm.includes('الدار'))return 20;
+  if(total>=800)return 0;
+  if(total>=500)return 20;
+  const parts=String(city||'').split(' - '),c=parts[0].trim().toLowerCase(),dist=(parts[1]||'').trim();
+  if(!c)return 20;
+  if(['casablanca','casa','الدار البيضاء'].includes(c))return ['الحي الحسني','البرنوصي'].includes(dist)?30:20;
+  if(FEE30.includes(c))return 30;
+  if(FEE50.includes(c))return 50;
   return 40;
 }
 function updateDeliveryFee(){let city=orderCity();let fee=deliveryFee(city,t);let line=el('deliveryFeeLine');if(line)line.innerText='Livraison: '+fee+' DH | Total avec livraison: '+(t+fee)+' DH'}
@@ -2028,10 +2025,10 @@ function renderConfirm(){
   const visibleOrders=orders.map((o,oi)=>({o,oi})).filter(({o})=>orderStatusFilter==='all'||getOrderFilterBucket(o)===orderStatusFilter);
   if(!visibleOrders.length){box.innerHTML='<p style="padding:10px;text-align:center;color:#666">'+escapeHtml(T[currentLang].noOrder)+'</p>';return}
   box.innerHTML=visibleOrders.map(({o,oi})=>{
-    ensure(o);const key=String(o.id||o.num||oi),isOpen=openOrderIds.has(key),nt=calcTotal(o),fee=(o.deliveryFee!=null?Number(o.deliveryFee):deliveryFee(o.city,nt));o.deliveryFee=fee;
+    ensure(o);const key=String(o.id||o.num||oi),isOpen=openOrderIds.has(key),nt=calcTotal(o),fee=orderFee(o,nt);o.deliveryFee=fee;
     const totalCount=o.lineItems.reduce((s,li)=>s+Math.max(1,Number(li.qty||1)),0)||o.items.length;
     const rawStatus=o.statusAll||computeOrderStatusAll(o)||'قيد الانتظار',statusLabel=escapeHtml(rawStatus==='قيد الانتظار'?'جديد':rawStatus),cardClass=getOrderStatusClass(rawStatus),waAction=waActionByOrderKey[key];
-    let itemsHtml=o.items.map((it,ii)=>{let st=escapeHtml(o.status[ii]==='ملغي'?'ملغي':(o.statusAll&&o.statusAll!=='ملغي جزئياً'?o.statusAll:o.status[ii]||'قيد الانتظار')),pr=Number(o.prices[ii]||0),prod=findProductForItem((o.lineItems&&o.lineItems[ii])||it);let thumbHtml=(prod&&prod.img)?'<img loading="lazy" decoding="async" class="order-item-thumb" src="'+safeAttr(prod.img)+'" alt="">':'<div class="order-item-thumb-ph">بدون صورة</div>';return '<div class="order-item-row">'+thumbHtml+'<div class="order-item-main"><span><b>'+escapeHtml(it)+'</b> ('+pr+' DH)</span><span class="order-item-badge">'+st+'</span></div></div></div>'}).join('');
+    let itemsHtml=o.items.map((it,ii)=>{let st=escapeHtml(o.status[ii]!=='ملغي'&&o.statusAll==='تم التوصيل'?'تم التوصيل':o.status[ii]||'قيد الانتظار'),pr=Number(o.prices[ii]||0),prod=findProductForItem((o.lineItems&&o.lineItems[ii])||it);let thumbHtml=(prod&&prod.img)?'<img loading="lazy" decoding="async" class="order-item-thumb" src="'+safeAttr(prod.img)+'" alt="">':'<div class="order-item-thumb-ph">بدون صورة</div>';return '<div class="order-item-row">'+thumbHtml+'<div class="order-item-main"><span><b>'+escapeHtml(it)+'</b> ('+pr+' DH)</span><span class="order-item-badge">'+st+'</span></div><div class="order-item-btns"><button type="button" onclick="setItemStatus('+oi+','+ii+',\'قيد الانتظار\')" style="background:#eee;color:#000">⏳ في الانتظار</button><button type="button" onclick="setItemStatus('+oi+','+ii+',\'مقبول\')" style="background:#25D366;color:#fff">✅ مقبول</button><button type="button" onclick="setItemStatus('+oi+','+ii+',\'ملغي\')" style="background:#e60000;color:#fff">❌ ملغي</button></div></div></div>'}).join('');
     let waBoxHtml='';
     if(waAction&&waAction.url)waBoxHtml='<div class="wa-action-box"><p>'+escapeHtml(waAction.text)+'</p><div class="wa-action-btns"><a href="'+safeAttr(waAction.url)+'" target="_blank" rel="noopener" style="background:#25D366;color:#fff">📲 فتح واتساب الآن</a><button type="button" onclick="replyToCustomer('+oi+',\''+safeAttr(waAction.status)+'\')" style="background:#000;color:#d4af37">🔄 إعادة المحاولة</button><button type="button" onclick="dismissWaAction(\''+safeAttr(key)+'\')" style="background:#eee;color:#000">إغلاق</button></div></div>';
     return '<div class="order-card '+cardClass+(isOpen?' open':'')+'"><div class="order-summary-bar" onclick="toggleOrderCard(\''+safeAttr(key)+'\')"><div class="order-summary-meta"><b>🧾 '+escapeHtml(o.num||'NILE-')+'</b><span>👤 '+escapeHtml(o.name||'')+'</span><span>📦 '+totalCount+'</span><span>💰 '+(nt+fee)+' DH</span></div><div style="display:flex;align-items:center;gap:6px"><span class="order-status-badge">'+statusLabel+'</span>'+(o.waPending?'<span style="background:#fff3cd;color:#8a5300;font-size:10px;font-weight:bold;padding:3px 6px;border-radius:8px">✉️ الرسالة غير مؤكدة</span>':'')+'<span>'+(isOpen?'▾':'▸')+'</span></div></div><div class="order-details-panel"><p><b>📞 الهاتف:</b> '+escapeHtml(o.phone||'')+' | <b>المدينة:</b> '+escapeHtml(String(o.city||'').split(' - ')[0])+(o.district?' | <b>الحي:</b> '+escapeHtml(o.district):'')+'</p>'+(o.address?'<p><b>📍 العنوان:</b> '+escapeHtml(o.address)+'</p>':'')+itemsHtml+'<p><b>💰 الثمن:</b> '+nt+' DH (+ توصيل '+fee+' DH = '+(nt+fee)+' DH)</p><div style="display:flex;gap:5px;margin-top:6px;flex-wrap:wrap"><button onclick="replyToCustomer('+oi+',\'مقبول\')" style="flex:1;min-width:72px;padding:9px 4px;background:#000;color:#d4af37;border:1px solid #d4af37;border-radius:8px;font-weight:bold;font-size:11px">✅ مقبول</button><button onclick="replyToCustomer('+oi+',\'جاري التوصيل\')" style="flex:1;min-width:86px;padding:9px 4px;background:#e67e22;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:11px">🚚 جاري التوصيل</button><button onclick="replyToCustomer('+oi+',\'تم التوصيل\')" style="flex:1;min-width:78px;padding:9px 4px;background:#25D366;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:11px">📦 تم التوصيل</button><button onclick="replyToCustomer('+oi+',\'ملغي\')" style="flex:1;min-width:68px;padding:9px 4px;background:#e60000;color:#fff;border:none;border-radius:8px;font-weight:bold;font-size:11px">❌ ملغي</button><button onclick="replyToCustomer('+oi+',\'قيد الانتظار\')" style="flex:1 1 100%;padding:9px 4px;background:#eee;color:#000;border:1px solid #ccc;border-radius:8px;font-weight:bold;font-size:11px">⏳ إرجاع إلى قيد الانتظار</button></div>'+(o.waPending?'<div class="wa-action-box"><p>✉️ الرسالة غير مؤكدة ('+escapeHtml(o.waPending)+')</p><div class="wa-action-btns"><button type="button" onclick="openStatusWa('+oi+')" style="background:#25D366;color:#fff">📲 فتح واتساب</button><button type="button" onclick="confirmMessage('+oi+')" style="background:#000;color:#d4af37">✅ أكدت الإرسال</button></div></div>':'')+''+((currentAdminUser&&currentAdminUser.role==='owner')?'<button onclick="deleteOrder('+oi+')" style="width:100%;padding:7px;background:#eee;border:none;border-radius:8px;margin-top:4px;font-size:12px">🗑️ حذف الطلب</button>':'')+'</div></div>';
@@ -2046,7 +2043,7 @@ async function setItemStatus(oi,ii,status){
     else if(wasCancelled&&!nowCancelled&&!li.deducted){const ok=await adjustProductStockForLine(o,ii,-qty);if(!ok)return;li.deducted=true}
   }
   o.status[ii]=status;o.statusAll=computeOrderStatusAll(o);
-  let nt=calcTotal(o),fee=(o.deliveryFee!=null?Number(o.deliveryFee):deliveryFee(o.city,nt));o.deliveryFee=fee;o.total=nt;
+  let nt=calcTotal(o),fee=orderFee(o,nt);o.deliveryFee=fee;o.total=nt;
   try{if(o.id)await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:o.statusAll,product:JSON.stringify(o),total:nt+fee})})}catch(e){logErr(e);alert('تعذر حفظ حالة الطلب في Supabase: '+sbErrMsg(e));return}
   saveOrders();render();if(adminUnlocked)renderStock();renderConfirm();updateAdminStats();
 }
@@ -2058,7 +2055,7 @@ async function replyToCustomer(oi,status){
   if(status==='ملغي'){
     for(let ii=0;ii<o.items.length;ii++){const li=o.lineItems[ii]||{};if(!isCancelledStatus(o.status[ii]||'')){if(o.stockDeducted&&li.deducted){const ok=await adjustProductStockForLine(o,ii,Math.max(1,Number(li.qty||1)));if(!ok){Object.assign(o,JSON.parse(snapOrder));return}li.deducted=false}o.status[ii]='ملغي'}}
   }else if(status==='تم التوصيل'){for(let ii=0;ii<o.items.length;ii++){if(!isCancelledStatus(o.status[ii]||''))o.status[ii]='تم التوصيل'}}
-  o.statusAll=status;let nt=calcTotal(o),fee=(o.deliveryFee!=null?Number(o.deliveryFee):deliveryFee(o.city,nt));o.deliveryFee=fee;o.total=nt;
+  o.statusAll=status;let nt=calcTotal(o),fee=orderFee(o,nt);o.deliveryFee=fee;o.total=nt;
   try{if(o.id)await sbReq("orders?id=eq."+encodeURIComponent(o.id),{method:"PATCH",headers:{"Prefer":"return=minimal"},body:JSON.stringify({status:status,product:JSON.stringify(o),total:nt+fee})})}catch(e){logErr(e);
     Object.assign(o,JSON.parse(snapOrder));
     waActionByOrderKey[key]={status,text:'تم تحديث الحالة محلياً فقط أو تعذر الاتصال بـ Supabase أثناء الحفظ — يمكنك إعادة المحاولة.',url:buildWAUrl(o.phone,status==='مقبول'?buildAcceptedOrderMessage(o,nt,fee):status==='جاري التوصيل'?buildShippingOrderMessage(o,nt,fee):status==='ملغي'?`مرحباً ${o.name}، نحيطكم علماً بأنه تم إلغاء الطلب رقم ${o.num}، ويسعدنا تواصلكم معنا لأي استفسار — Nile Shop.`:`مرحباً ${o.name}، تم توصيل طلبكم رقم ${o.num} بنجاح، نتمنى لكم تجربة مميزة مع Nile Shop.`)};
@@ -2404,7 +2401,7 @@ async function setItemStatus(oi,ii,status){
   }
   o.stockDeducted=o.lineItems.some(x=>Boolean(x&&x.deducted));
   o.status[ii]=status;o.statusAll=computeOrderStatusAll(o);
-  let nt=calcTotal(o),fee=(o.deliveryFee!=null?Number(o.deliveryFee):deliveryFee(o.city,nt));o.deliveryFee=fee;o.total=nt;
+  let nt=calcTotal(o),fee=orderFee(o,nt);o.deliveryFee=fee;o.total=nt;
   try{
     if(o.id){
       const opId=makeOpId('item_status_'+o.id+'_'+ii+'_'+status);
@@ -2479,7 +2476,7 @@ async function replyToCustomer(oi,status){
   }else if(status==='تم التوصيل'){
     for(let ii=0;ii<o.items.length;ii++){if(!isCancelledStatus(o.status[ii]||''))o.status[ii]='تم التوصيل'}
   }
-  o.statusAll=status;let nt=calcTotal(o),fee=(o.deliveryFee!=null?Number(o.deliveryFee):deliveryFee(o.city,nt));o.deliveryFee=fee;o.total=nt;
+  o.statusAll=status;let nt=calcTotal(o),fee=orderFee(o,nt);o.deliveryFee=fee;o.total=nt;
   try{
     if(o.id){
       const opId=makeOpId('reply_'+o.id+'_'+status);
@@ -3166,7 +3163,7 @@ orderWA=async function(){
   let nm=el('cName').value.trim(),phRaw=el('cPhone').value.trim(),ct=orderCity(),ad=el('cAddress').value.trim();
   if(!nm||!phRaw||!ct||!ad){alert(T[currentLang].alertFill);return}
   if(!matchCity(el('cCity').value)){alert('اختر مدينتك من القائمة / Choisissez votre ville dans la liste');return}
-  if(!orderDistrict()){alert('حدد الحي / Indiquez votre quartier');return}
+  if(matchCity(el('cCity').value)==='Casablanca'&&!orderDistrict()){alert('حدد الحي / Indiquez votre quartier');return}
   const submitBtn=el('orderSubmitBtn'),origBtnText=submitBtn?submitBtn.innerText:'',fbBox=el('waFallbackBox'),fbText=el('waFallbackText'),fbLink=el('waFallbackLink');
   if(fbBox)fbBox.style.display='none';
   const phone=cleanMoroccanPhone(phRaw);
@@ -3234,7 +3231,7 @@ orderWA=async function(){
   localStorage.removeItem('nile_pending_order');
   orders.unshift(no);saveOrders();if(adminUnlocked){renderConfirm();updateAdminStats()}
   const detailedLines=lineItems.map((li,idx)=>{const szPart=li.size&&!String(li.label||'').includes(li.size)?(' | المقاس: '+li.size):'';return '- '+(idx+1)+') '+li.label+szPart+' — '+li.price+' DH'}).join('\n');
-  let msg='🛍️ NOUVELLE COMMANDE '+no.num+' - NILE SHOP 🇲🇦\n👤 Nom : '+nm+'\n📞 Télé : '+ph+'\n🏙️ Ville : '+ct.split(' - ')[0]+'\n🏘️ الحي : '+(no.district||'')+'\n📍 Adresse : '+ad+'\n📦 Produits :\n'+detailedLines+(activePromoCode?'\n🎟️ Code Promo : '+activePromoCode:'')+'\n💰 Sous-total : '+qSub+' DH\n🚚 Livraison : '+qDel+' DH\n🧾 Total Final : '+qTotal+' DH';
+  let msg='🛍️ NOUVELLE COMMANDE '+no.num+' - NILE SHOP 🇲🇦\n👤 Nom : '+nm+'\n📞 Télé : '+ph+'\n🏙️ Ville : '+ct.split(' - ')[0]+(no.district?'\n🏘️ الحي : '+no.district:'')+'\n📍 Adresse : '+ad+'\n📦 Produits :\n'+detailedLines+(activePromoCode?'\n🎟️ Code Promo : '+activePromoCode:'')+'\n💰 Sous-total : '+qSub+' DH\n🚚 Livraison : '+qDel+' DH\n🧾 Total Final : '+qTotal+' DH';
   const waUrl=buildWAUrl('212601593098',msg);
   c=0;t=0;items=[];cartIdx=[];activePromoCode='';lastQuote=null;saveCart();upd();render();
   if(el('cartPromoInput'))el('cartPromoInput').value='';
@@ -3443,13 +3440,13 @@ setInterval(refreshLiveOffers,5000);
 
 
 // ===== المدينة والحي =====
-const MA_CITIES='Casablanca|الدار البيضاء,Rabat|الرباط,Salé|سلا,Témara|تمارة,Mohammedia|المحمدية,Deroua|الدروة,Dar Bouazza|دار بوعزة,Bouskoura|بوسكورة,Médiouna|مديونة,Nouaceur|النواصر,Berrechid|برشيد,Settat|سطات,Benslimane|بنسليمان,Bouznika|بوزنيقة,Skhirat|الصخيرات,Kénitra|القنيطرة,Khémisset|الخميسات,Tiflet|تيفلت,Sidi Kacem|سيدي قاسم,Sidi Slimane|سيدي سليمان,Souk El Arbaa|سوق الأربعاء,Fès|فاس,Meknès|مكناس,Sefrou|صفرو,Ifrane|إفران,Azrou|أزرو,El Hajeb|الحاجب,Taza|تازة,Taounate|تاونات,Guercif|جرسيف,Marrakech|مراكش,Safi|آسفي,Essaouira|الصويرة,El Kelâa des Sraghna|قلعة السراغنة,Benguerir|ابن جرير,Chichaoua|شيشاوة,El Jadida|الجديدة,Azemmour|أزمور,Sidi Bennour|سيدي بنور,Oualidia|الوليدية,Khouribga|خريبكة,Oued Zem|وادي زم,Béni Mellal|بني ملال,Fquih Ben Salah|الفقيه بن صالح,Kasba Tadla|قصبة تادلة,Azilal|أزيلال,Khénifra|خنيفرة,Midelt|ميدلت,Errachidia|الرشيدية,Erfoud|أرفود,Tinghir|تنغير,Ouarzazate|ورزازات,Zagora|زاكورة,Agadir|أكادير,Inezgane|إنزكان,Aït Melloul|أيت ملول,Taroudant|تارودانت,Tiznit|تزنيت,Chtouka Aït Baha|شتوكة أيت باها,Sidi Ifni|سيدي إفني,Tata|طاطا,Guelmim|كلميم,Tan-Tan|طانطان,Laayoune|العيون,Boujdour|بوجدور,Smara|السمارة,Dakhla|الداخلة,Tanger|طنجة,Tétouan|تطوان,Martil|مرتيل,Mdiq|المضيق,Fnideq|الفنيدق,Chefchaouen|شفشاون,Larache|العرائش,Ksar El Kebir|القصر الكبير,Asilah|أصيلة,Ouezzane|وزان,Al Hoceima|الحسيمة,Nador|الناظور,Berkane|بركان,Oujda|وجدة,Taourirt|تاوريرت,Jerada|جرادة,Figuig|فكيك,Youssoufia|اليوسفية,Rhamna|الرحامنة,Mechra Bel Ksiri|مشرع بلقصيري,Zaio|زايو,Ahfir|أحفير,Driouch|الدريوش,Imzouren|إمزورن,Targuist|تارجيست,Boulemane|بولمان,Missour|ميسور,Demnate|دمنات,Amizmiz|أمزميز,Ait Ourir|أيت أورير,Tahannaout|تحناوت,Biougra|بيوكرى,Oulad Teima|أولاد تايمة,Assa|أسا,Akka|أقا,Tarfaya|طرفاية'.split(',').map(x=>x.split('|'));
+const MA_CITIES='Casablanca|الدار البيضاء,Rabat|الرباط,Salé|سلا,Témara|تمارة,Mohammedia|المحمدية,Deroua|الدروة,Dar Bouazza|دار بوعزة,Bouskoura|بوسكورة,Médiouna|مديونة,Nouaceur|النواصر,Berrechid|برشيد,Settat|سطات,Benslimane|بنسليمان,Bouznika|بوزنيقة,Skhirat|الصخيرات,Kénitra|القنيطرة,Khémisset|الخميسات,Tiflet|تيفلت,Sidi Kacem|سيدي قاسم,Sidi Slimane|سيدي سليمان,Souk El Arbaa|سوق الأربعاء,Fès|فاس,Meknès|مكناس,Sefrou|صفرو,Ifrane|إفران,Azrou|أزرو,El Hajeb|الحاجب,Taza|تازة,Taounate|تاونات,Guercif|جرسيف,Marrakech|مراكش,Safi|آسفي,Essaouira|الصويرة,El Kelâa des Sraghna|قلعة السراغنة,Benguerir|ابن جرير,Chichaoua|شيشاوة,El Jadida|الجديدة,Azemmour|أزمور,Sidi Bennour|سيدي بنور,Oualidia|الوليدية,Khouribga|خريبكة,Oued Zem|وادي زم,Béni Mellal|بني ملال,Fquih Ben Salah|الفقيه بن صالح,Kasba Tadla|قصبة تادلة,Azilal|أزيلال,Khénifra|خنيفرة,Midelt|ميدلت,Errachidia|الرشيدية,Erfoud|أرفود,Tinghir|تنغير,Ouarzazate|ورزازات,Zagora|زاكورة,Agadir|أكادير,Inezgane|إنزكان,Aït Melloul|أيت ملول,Taroudant|تارودانت,Tiznit|تزنيت,Chtouka Aït Baha|شتوكة أيت باها,Sidi Ifni|سيدي إفني,Tata|طاطا,Guelmim|كلميم,Tan-Tan|طانطان,Laayoune|العيون,Boujdour|بوجدور,Smara|السمارة,Dakhla|الداخلة,Tanger|طنجة,Tétouan|تطوان,Martil|مرتيل,Mdiq|المضيق,Fnideq|الفنيدق,Chefchaouen|شفشاون,Larache|العرائش,Ksar El Kebir|القصر الكبير,Asilah|أصيلة,Ouezzane|وزان,Al Hoceima|الحسيمة,Nador|الناظور,Berkane|بركان,Oujda|وجدة,Taourirt|تاوريرت,Jerada|جرادة,Figuig|فكيك,Youssoufia|اليوسفية,Rhamna|الرحامنة,Mechra Bel Ksiri|مشرع بلقصيري,Zaio|زايو,Ahfir|أحفير,Driouch|الدريوش,Imzouren|إمزورن,Targuist|تارجيست,Boulemane|بولمان,Missour|ميسور,Demnate|دمنات,Amizmiz|أمزميز,Ait Ourir|أيت أورير,Tahannaout|تحناوت,Biougra|بيوكرى,Oulad Teima|أولاد تايمة,Assa|أسا,Akka|أقا,Tarfaya|طرفاية,Saïdia|السعيدية,Bouarfa|بوعرفة,Aïn Beni Mathar|عين بني مطهر,Debdou|دبدو,Selouane|سلوان,Zeghanghan|أزغنغان,Beni Ensar|بني أنصار,Al Aroui|العروي,Midar|ميضار,Lagouira|الكويرة,Aousserd|أوسرد,Bouizakarne|بويزكارن,Mirleft|مير اللفت,Tit Mellil|تيط مليل,Aïn Harrouda|عين حرودة,Had Soualem|حد السوالم,Aïn Aouda|عين عودة,Sidi Yahya El Gharb|سيدي يحيى الغرب,Mehdia|المهدية,Moulay Bousselham|مولاي بوسلهام,Jorf El Melha|جرف الملحة,Moulay Idriss Zerhoun|مولاي إدريس زرهون,Aïn Taoujdate|عين تاوجطات,Moulay Yacoub|مولاي يعقوب,Bhalil|البهاليل,Imouzzer Kandar|إيموزار كندر,Ribat El Kheir|رباط الخير,Karia Ba Mohamed|قرية با محمد,Ghafsai|غفساي,Aknoul|أكنول,Oued Amlil|وادي أمليل,Souk Sebt|سوق السبت,Afourer|أفورار,Zaouiat Cheikh|زاوية الشيخ,Boujniba|بوجنيبة,Bejaad|أبي الجعد,Sidi Rahal|سيدي رحال,Ben Ahmed|ابن أحمد,El Gara|الكارة,Oulad Abbou|أولاد عبو,Sidi Smail|سيدي إسماعيل,Zemamra|الزمامرة,Jemaa Shaim|جمعة سحيم,Kelaat Mgouna|قلعة مكونة,Boumalne Dades|بومالن دادس,Rissani|الريصاني,Merzouga|مرزوكة,Goulmima|كلميمة,Rich|الريش,Mrirt|مريرت,Tahla|تاهلة,Bni Bouayach|بني بوعياش,Oued Laou|واد لاو,Gueznaia|اكزناية,Bab Berred|باب برد,Aït Baha|أيت باها,Taliouine|تالوين,Oulad Berhil|أولاد برحيل,Drarga|الدراركة,Taghazout|تغازوت,Imintanoute|إيمنتانوت'.split(',').map(x=>x.split('|'));
 const CASA_DISTRICTS=['حي مولاي رشيد','البرنوصي','عين السبع','الحي المحمدي','المعاريف','أنفا','بن مسيك','الفداء','الحي الحسني','عين الشق','سيدي عثمان','الصخور السوداء'];
 const cityKey=v=>String(v||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\u064B-\u065F]/g,'').replace(/[أإآ]/g,'ا');
 function matchCity(v){const k=cityKey(v);const hit=k&&MA_CITIES.find(c=>cityKey(c[0])===k||cityKey(c[1])===k);return hit?hit[0]:''}
-function orderDistrict(){return matchCity(el('cCity').value)==='Casablanca'?el('cDistrictSel').value:el('cDistrictTxt').value.trim().slice(0,40)}
+function orderDistrict(){return matchCity(el('cCity').value)==='Casablanca'?el('cDistrictSel').value:''}
 function orderCity(){const c=matchCity(el('cCity').value);return c==='Casablanca'&&orderDistrict()?c+' - '+orderDistrict():(c||el('cCity').value.trim())}
-function syncDistrict(){const casa=matchCity(el('cCity').value)==='Casablanca';el('cDistrictSel').style.display=casa?'':'none';el('cDistrictTxt').style.display=casa?'none':''}
+function syncDistrict(){const casa=matchCity(el('cCity').value)==='Casablanca';el('cDistrictSel').style.display=casa?'':'none';el('cDistrictTxt').style.display='none';el('cDistrictLabel').style.display=casa?'':'none'}
 function onCityInput(){
   const k=cityKey(el('cCity').value),box=el('cityList');
   const list=k&&!matchCity(el('cCity').value)?MA_CITIES.filter(c=>cityKey(c[0]).includes(k)||cityKey(c[1]).includes(k)).slice(0,8):[];
@@ -3462,10 +3459,10 @@ syncDistrict();
 
 // ===== رسائل الزبون وحالة الطلب =====
 function waStatusMsg(o,status){
-  const total=calcTotal(o)+Number(o.deliveryFee||0),n=o.num||'',hi='السلام عليكم '+(o.name||'')+'، ';
+  const total=calcTotal(o)+orderFee(o,calcTotal(o)),n=o.num||'',list=(o.items||[]).filter((x,i)=>(o.status||[])[i]!=='ملغي').map(x=>'• '+x).join('\n'),hi='السلام عليكم '+(o.name||'')+'، ';
   const place=String(o.city||'').split(' - ')[0]+(o.district?'، '+o.district:'');
-  if(status==='مقبول')return hi+'تأكد طلبكم '+n+' ✅\nالمجموع مع التوصيل: '+total+' درهم.\nالتوصيل إلى: '+place+'.\nشكرا لكم — Nile Shop';
-  if(status==='جاري التوصيل')return hi+'طلبكم '+n+' في الطريق إليكم 🚚\nالمبلغ عند الاستلام: '+total+' درهم.\nالمرجو إبقاء الهاتف مشغلا.';
+  if(status==='مقبول')return hi+'تأكد طلبكم '+n+' ✅\n'+list+'\nالمجموع مع التوصيل: '+total+' درهم.\nالتوصيل إلى: '+place+'.\nشكرا لكم — Nile Shop';
+  if(status==='جاري التوصيل')return hi+'طلبكم '+n+' في الطريق إليكم 🚚\n'+list+'\nالمبلغ عند الاستلام: '+total+' درهم.\nالمرجو إبقاء الهاتف مشغلا.';
   if(status==='تم التوصيل')return hi+'تم توصيل طلبكم '+n+' ✅\nنتمنى أن ينال إعجابكم. شكرا لكم — Nile Shop';
   return hi+'تم إلغاء طلبكم '+n+' ❌\nلأي سؤال راسلونا هنا. — Nile Shop';
 }
@@ -3507,6 +3504,34 @@ const _openDetailRev=openDetailById;
 openDetailById=function(id){_openDetailRev(id);fillReviewProducts();if(el('revProduct'))el('revProduct').value=String(id)};
 el('revProduct').addEventListener('focus',()=>{if(el('revProduct').options.length<2)fillReviewProducts()});
 el('revProduct').addEventListener('pointerdown',()=>{if(el('revProduct').options.length<2)fillReviewProducts()});
+
+
+// ===== أزرار كل منتج، رسوم الإلغاء الكامل، منع الضغط المزدوج =====
+function orderFee(o,nt){
+  if(o.status&&o.status.length&&o.status.every(s=>s==='ملغي'))return 0;
+  return o.deliveryFee!=null?Number(o.deliveryFee):deliveryFee(o.city,nt);
+}
+setItemStatus=async function(oi,ii,status){
+  if(!adminUnlocked)return;const o=orders[oi];if(!o||!o.id)return;ensure(o);
+  const st=[...o.status];st[ii]=status;
+  try{
+    const res=await callAtomicOrderTransitionRpc({p_order_id:o.id,p_status:'قيد الانتظار',p_order_data:{status:st},p_total:0,p_op_id:makeOpId('item_status_'+o.id+'_'+ii),p_adjustments:[]});
+    if(Array.isArray(res.products))res.products.forEach(applyProductRowFromRpc);
+    if(res.order)Object.assign(o,res.order,{id:o.id});
+  }catch(e){logErr(e);alert('تعذر تحديث المنتج: '+sbErrMsg(e));return}
+  saveOrders();render();renderStock();openOrderIds.add(String(o.id));renderConfirm();updateAdminStats();
+};
+// قفل واحد لكل طلب: أي زر ثانٍ يُتجاهل حتى ينتهي الأول
+const busyOrders=new Set();
+function lockOrder(fn){return async function(oi,...rest){
+  const o=orders[oi],key=String(o&&o.id);if(busyOrders.has(key))return;busyOrders.add(key);
+  const btn=window.event&&window.event.target&&window.event.target.closest&&window.event.target.closest('button');
+  if(btn)btn.disabled=true;
+  try{return await fn.call(this,oi,...rest)}finally{busyOrders.delete(key);if(btn)btn.disabled=false}
+}}
+replyToCustomer=lockOrder(replyToCustomer);
+setItemStatus=lockOrder(setItemStatus);
+confirmMessage=lockOrder(confirmMessage);
 
 // Initial load
 loadOffers();
